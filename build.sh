@@ -1,5 +1,5 @@
 #!/bin/sh
-# Download the official ARMv7 build of sslocal, verify it, and pack t9proxy.tar.
+# Download the official ARMv7 build of sslocal, verify it, and pack qfort9.tar.
 # Needs curl, tar with xz, gzip and sha256sum.
 set -eu
 ver=v1.25.0
@@ -10,6 +10,6 @@ mkdir -p build
 [ -f "build/$file" ] || curl -fL -o "build/$file" "https://github.com/shadowsocks/shadowsocks-rust/releases/download/$ver/$file"
 echo "$sha  build/$file" | sha256sum -c -
 tar -xJf "build/$file" -C build sslocal
-gzip -9cn build/sslocal >t9proxy/sslocal.gz
-tar --owner=0 --group=0 --numeric-owner --format=ustar -cf t9proxy.tar t9proxy
-echo "Built t9proxy.tar"
+gzip -9cn build/sslocal >qfort9/sslocal.gz
+tar --owner=0 --group=0 --numeric-owner --format=ustar -cf qfort9.tar qfort9
+echo "Built qfort9.tar"

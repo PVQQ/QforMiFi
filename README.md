@@ -8,23 +8,23 @@ As shipped, everything goes direct and only Spotify goes through your server.
 
 You need root SSH access to the T9. On your server, add a Shadowsocks inbound with method `chacha20-ietf-poly1305`, TCP and UDP both on.
 
-1. Run `./build.sh` on Linux to make `t9proxy.tar`.
+1. Run `./build.sh` on Linux to make `qfort9.tar`.
 2. On a computer connected to the T9:
 
    ```sh
-   ssh root@192.168.0.1 'tar -xf - -C /data' < t9proxy.tar
+   ssh root@192.168.0.1 'tar -xf - -C /data' < qfort9.tar
    ```
 
 3. On the T9, fill in `SERVER`, `PORT` and `PASSWORD`:
 
    ```sh
-   vi /data/t9proxy/settings.conf
+   vi /data/qfort9/settings.conf
    ```
 
 4. Install, then disconnect your devices from the hotspot and connect again:
 
    ```sh
-   /data/t9proxy/t9proxy install
+   /data/qfort9/qfort9 install
    ```
 
 Step 2 replaces `settings.conf`, `direct.txt` and `proxy.txt`. Keep a copy when you update.
@@ -36,11 +36,11 @@ Step 2 replaces `settings.conf`, `direct.txt` and `proxy.txt`. Keep a copy when 
 | `direct` | Everything goes direct, except `proxy.txt` |
 | `proxy` | Everything goes through the server, except `direct.txt` |
 
-Both lists take one domain, IP address or range per line. `proxy.txt` comes with the domains of geosite:spotify. Run `t9proxy restart` after a change.
+Both lists take one domain, IP address or range per line. `proxy.txt` comes with the domains of geosite:spotify. Run `qfort9 restart` after a change.
 
 ## Commands
 
-`/data/t9proxy/t9proxy` followed by:
+`/data/qfort9/qfort9` followed by:
 
 | Command | What it does |
 |---|---|
@@ -59,7 +59,7 @@ Both lists take one domain, IP address or range per line. `proxy.txt` comes with
 - After sslocal restarts, a listed domain such as Spotify can go direct for about
   a minute, until devices look it up again. Reconnecting them fixes it at once.
 - Traffic can go direct for a short time in two cases: at boot, until the rules
-  are set, and if the T9 resets its own firewall, for up to about 5 seconds.
+  are set, and if the T9 resets its own firewall, usually for less than 10 seconds.
 - If the proxy cannot start at boot, for example because of a typo in
   settings.conf, traffic goes direct. Check "status" after a change.
 - Only TCP and UDP are proxied. Ping and VPN types such as IPsec go direct over

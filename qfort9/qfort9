@@ -10,9 +10,9 @@ SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN=1
 export PATH SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN
 umask 077
 
-base=${T9_BASE:-/data/t9proxy}
-run=${T9_RUN:-/run/t9proxy}
-init=/etc/init.d/t9proxy
+base=${T9_BASE:-/data/qfort9}
+run=${T9_RUN:-/run/qfort9}
+init=/etc/init.d/qfort9
 
 port=60080          # sslocal, transparent proxy
 dns_port=60053      # DNS for clients
@@ -24,7 +24,7 @@ nf=/proc/sys/net/bridge/bridge-nf-call
 private4='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4'
 private6='::1/128 fc00::/7 fe80::/10 ff00::/8'
 
-say() { echo "t9proxy: $*"; }
+say() { echo "qfort9: $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
 
 # Delete files of ours in the run directory, by name.
@@ -339,7 +339,7 @@ lock() {
             if ! alive "$(pid_of lock/owner)"; then unlock; continue; fi
         fi
         n=$((n+1))
-        [ $n -lt 60 ] || die "another t9proxy command is still running"
+        [ $n -lt 60 ] || die "another qfort9 command is still running"
         sleep 1
     done
     echo $$ >"$run/lock/owner.pid"
@@ -412,9 +412,9 @@ launch() {
     forget main.pid sslocal.pid
     : >"$run/log"
     if command -v setsid >/dev/null; then
-        setsid "$base/t9proxy" main </dev/null >>"$run/log" 2>&1 &
+        setsid "$base/qfort9" main </dev/null >>"$run/log" 2>&1 &
     else
-        "$base/t9proxy" main </dev/null >>"$run/log" 2>&1 &
+        "$base/qfort9" main </dev/null >>"$run/log" 2>&1 &
     fi
     [ "$1" != boot ] || return 0
     n=0
@@ -481,7 +481,7 @@ restart() {
     (prepare; load; check_lists) || exit 1
     load
     tidy
-    launch || { say "still trying. Until it works, traffic is blocked. To go direct: $base/t9proxy stop"; return 1; }
+    launch || { say "still trying. Until it works, traffic is blocked. To go direct: $base/qfort9 stop"; return 1; }
 }
 
 status() {
@@ -530,8 +530,8 @@ check() {
 }
 
 no_boot() {
-    rm -f /etc/init.d/t9proxy
-    update-rc.d t9proxy remove >/dev/null 2>&1
+    rm -f /etc/init.d/qfort9
+    update-rc.d qfort9 remove >/dev/null 2>&1
 }
 
 install() {
@@ -545,21 +545,21 @@ install() {
     cat >$init <<EOF
 #!/bin/sh
 ### BEGIN INIT INFO
-# Provides: t9proxy
+# Provides: qfort9
 # Required-Start:
 # Required-Stop:
 # Default-Start: 2 3 4 5
 # Default-Stop: 0 1 6
 ### END INIT INFO
 case "\$1" in
-    start) mkdir -p $run; $base/t9proxy boot </dev/null >>$run/boot.log 2>&1 & ;;
-    *) exec $base/t9proxy "\$1" ;;
+    start) mkdir -p $run; $base/qfort9 boot </dev/null >>$run/boot.log 2>&1 & ;;
+    *) exec $base/qfort9 "\$1" ;;
 esac
 # end
 EOF
     chmod 755 $init
     if [ ! -x $init ] || [ "$(tail -n 1 $init)" != '# end' ] ||
-       ! update-rc.d t9proxy defaults >/dev/null || ! ls /etc/rc*.d/S*t9proxy >/dev/null 2>&1; then
+       ! update-rc.d qfort9 defaults >/dev/null || ! ls /etc/rc*.d/S*qfort9 >/dev/null 2>&1; then
         no_boot
         die "running now, but it could not be set to start at boot. Is / full? Check with: df -h /"
     fi
@@ -579,5 +579,5 @@ case "$1" in
     start|stop|restart|check|install|uninstall|boot) lock; "$1" ;;
     status|main) "$1" ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
-    *) echo "Usage: t9proxy install | start | stop | restart | status | log | check | uninstall"; exit 2 ;;
+    *) echo "Usage: qfort9 install | start | stop | restart | status | log | check | uninstall"; exit 2 ;;
 esac
