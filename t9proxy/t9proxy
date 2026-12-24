@@ -1,0 +1,583 @@
+#!/bin/sh
+# QforT9: transparent Shadowsocks proxy for the Franklin T9 (R717) hotspot.
+# Hotspot clients -> iptables TPROXY -> sslocal -> your server.
+# While the rules are set, traffic is dropped if sslocal is down.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Use the plain system resolver to find the server. The built-in one can miss a
+# change of the carrier's DNS servers.
+SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN=1
+export PATH SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN
+umask 077
+
+base=${T9_BASE:-/data/t9proxy}
+run=${T9_RUN:-/run/t9proxy}
+init=/etc/init.d/t9proxy
+
+port=60080          # sslocal, transparent proxy
+dns_port=60053      # DNS for clients
+help_port=60054     # DNS between dnsmasq and sslocal
+mark=0x1000000
+table=233
+prio=100
+nf=/proc/sys/net/bridge/bridge-nf-call
+private4='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4'
+private6='::1/128 fc00::/7 fe80::/10 ff00::/8'
+
+say() { echo "t9proxy: $*"; }
+die() { say "ERROR: $*" >&2; exit 1; }
+
+# Delete files of ours in the run directory, by name.
+forget() { for n in "$@"; do rm -f "${run:?}/${n:?}"; done; }
+
+# ---------- settings ----------
+
+load() {
+    SERVER='' PORT='' PASSWORD='' METHOD='' DEFAULT='' IPV6='' DNS='' LAN=''
+    [ -r "$base/settings.conf" ] || die "$base/settings.conf is missing"
+    # Editors on Windows add carriage returns, which would end up in the values.
+    tr -d '\r' <"$base/settings.conf" >"$run/settings" || die "cannot write to $run"
+    sh -n "$run/settings" 2>/dev/null || die "settings.conf has a typo. Check the quotes."
+    . "$run/settings"
+    forget settings
+    [ -n "$SERVER" ] && [ -n "$PASSWORD" ] || die "fill in SERVER and PASSWORD in $base/settings.conf"
+    case "$PORT" in ''|*[!0-9]*) die "PORT must be a number";; esac
+    [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "PORT must be 1 to 65535"
+    case "$DEFAULT" in proxy|direct) ;; *) die "DEFAULT must be proxy or direct";; esac
+    case "$IPV6" in block|proxy) ;; *) die "IPV6 must be block or proxy";; esac
+    case "$SERVER" in *[!A-Za-z0-9.:-]*) die "SERVER must be a plain domain or IP address";; esac
+    case "$METHOD" in ''|*[!a-z0-9-]*) die "METHOD is not valid";; esac
+    case "$DNS" in ''|*[!0-9A-Fa-f.:]*) die "DNS must be an IP address";; esac
+    case "$LAN" in ''|*[!A-Za-z0-9._-]*) die "LAN is not valid";; esac
+}
+
+lan_ip() {
+    ip -4 addr show dev "$LAN" 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n 1
+}
+
+json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# Print the entries of a list, lower case, one per line.
+entries() {
+    [ -r "$base/$1" ] || return 0
+    tr -d '\r' <"$base/$1" | tr 'A-Z' 'a-z' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; s/^\*\.//; s/^\.//; /^$/d'
+}
+
+# An entry is an address if it has a colon, or only digits, dots and a slash.
+addresses() { entries "$1" | grep -E ':|^[0-9./]+$'; }
+domains() { entries "$1" | grep -vE ':|^[0-9./]+$'; }
+
+check_lists() {
+    for f in direct.txt proxy.txt; do
+        bad=$(addresses "$f" | awk '{
+            ok = split($0, a, "/") <= 2; v6 = index(a[1], ":")
+            if (!v6) {
+                if (split(a[1], b, ".") != 4) ok = 0
+                for (i = 1; i <= 4; i++) if (b[i] == "" || b[i] + 0 > 255) ok = 0
+            }
+            if ($0 ~ /\// && (a[2] == "" || a[2] + 0 > (v6 ? 128 : 32))) ok = 0
+            if (!ok) { print; exit }
+        }')
+        [ -z "$bad" ] || die "$f: '$bad' is not a valid address or range"
+        bad=$(entries "$f" | grep -vE '^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$|^[0-9a-f:]*:[0-9a-f:.]*(/[0-9]{1,3})?$|^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$' | head -n 1)
+        [ -z "$bad" ] || die "$f: '$bad' is not a domain, address or range"
+    done
+}
+
+write_config() {
+    lan=$1
+    {
+        if [ "$DEFAULT" = proxy ]; then echo '[proxy_all]'; else echo '[bypass_all]'; fi
+        echo '[bypass_list]'
+        addresses direct.txt
+        domains direct.txt | sed 's/^/||/'
+        echo '[proxy_list]'
+        addresses proxy.txt
+        domains proxy.txt | sed 's/^/||/'
+    } >"$run/rules.acl"
+
+    # sslocal asks both DNS servers about names without a rule, so on its own it
+    # would show every name to both. A dnsmasq keeps them apart.
+    #   proxy mode:  devices -> sslocal. Its local DNS server is dnsmasq, which
+    #                knows only the direct domains and refuses the rest.
+    #   direct mode: devices -> dnsmasq. It asks sslocal about the domains in
+    #                proxy.txt and the T9 itself about the rest.
+    {
+        echo 'bind-interfaces'
+        echo 'no-resolv'
+        echo 'no-hosts'
+        echo 'user=root'
+        if [ "$DEFAULT" = proxy ]; then
+            echo "listen-address=127.0.0.1"
+            echo "port=$help_port"
+            domains direct.txt | sed "s|.*|server=/&/$lan|"
+        else
+            echo "listen-address=$lan"
+            echo "port=$dns_port"
+            echo "server=$lan"
+            # sslocal learns which addresses to proxy from these lookups and forgets
+            # them when it restarts. Do not cache, and make devices ask again soon.
+            echo 'cache-size=0'
+            echo 'max-ttl=60'
+            domains proxy.txt | sed "s|.*|server=/&/127.0.0.1#$help_port|"
+        fi
+    } >"$run/dnsmasq.conf"
+    if [ "$DEFAULT" = proxy ]; then
+        ss_dns=$lan ss_dns_port=$dns_port local_dns=127.0.0.1 local_dns_port=$help_port
+    else
+        ss_dns=127.0.0.1 ss_dns_port=$help_port local_dns=$lan local_dns_port=53
+    fi
+
+    v6=
+    [ "$IPV6" = block ] || v6='{"protocol":"redir","local_address":"::1","local_port":'$port',"tcp_redir":"tproxy","udp_redir":"tproxy"},'
+    cat >"$run/config.json" <<EOF
+{
+ "locals":[
+  {"protocol":"redir","local_address":"127.0.0.1","local_port":$port,"tcp_redir":"tproxy","udp_redir":"tproxy"},
+  $v6
+  {"protocol":"dns","local_address":"$ss_dns","local_port":$ss_dns_port,"local_dns_address":"$local_dns","local_dns_port":$local_dns_port,"remote_dns_address":"$DNS","remote_dns_port":53}
+ ],
+ "server":"$SERVER","server_port":$PORT,
+ "password":"$(json "$PASSWORD")","method":"$METHOD",
+ "mode":"tcp_and_udp","timeout":300,"udp_timeout":60,"udp_max_associations":256,
+ "no_delay":true,"nofile":4096,"acl":"$run/rules.acl",
+ "runtime":{"mode":"single_thread"}
+}
+EOF
+}
+
+# ---------- firewall ----------
+
+# Delete every copy of a rule. Usage: drop TOOL TABLE CHAIN RULE...
+drop() {
+    t=$1 tb=$2 ch=$3
+    shift 3
+    while "$t" -t "$tb" -D "$ch" "$@" 2>/dev/null; do :; done
+}
+
+# Empty one of our chains, creating it if needed.
+chain() { "$1" -t "$2" -N "$3" 2>/dev/null || "$1" -t "$2" -F "$3"; }
+
+# Remove one of our chains.
+unchain() {
+    "$1" -t "$2" -F "$3" 2>/dev/null
+    "$1" -t "$2" -X "$3" 2>/dev/null
+}
+
+# The rules of a built-in chain in order. Old versions of iptables end lines with a space.
+rules() { "$1" -t "$2" -S "$3" 2>/dev/null | sed -n 's/ *$//; /^-A/p'; }
+
+# Our jump rule as iptables lists it.
+jump() { echo "-A $1 -i $LAN -j $2"; }
+
+# Send hotspot traffic to one of our chains, ahead of the firmware's own rules.
+# Add the new rule before deleting old copies, so there is no gap.
+hook() {
+    "$1" -t "$2" -I "$3" -i "$LAN" -j "$4" || return 1
+    # Delete by number, last one first. Deleting by content would remove the new one.
+    while :; do
+        num=$(rules "$1" "$2" "$3" | grep -nxF -e "$(jump "$3" "$4")" | tail -n 1 | cut -d: -f1)
+        [ "${num:-1}" -gt 1 ] || break
+        "$1" -t "$2" -D "$3" "$num" || return 1
+    done
+}
+
+has_rule() { ip "$1" rule | grep -q "lookup $table *$"; }
+
+# BusyBox shows nothing for an IPv6 table, so look for a local default route
+# (flag 0x80000000) in the kernel's own list.
+has_route() {
+    if [ "$1" = -6 ]; then
+        grep -qE '^0{32} 00 .* [89a-f][0-9a-f]{7} +lo$' /proc/net/ipv6_route
+    else
+        ip -4 route show table $table 2>/dev/null | grep -q '^local'
+    fi
+}
+
+route_up() {
+    has_rule "$1" || ip "$1" rule add fwmark $mark priority $prio table $table || return 1
+    has_route "$1" || ip "$1" route add local "$2" dev lo table $table
+}
+
+route_down() {
+    while has_rule "$1"; do
+        ip "$1" rule del fwmark $mark priority $prio table $table 2>/dev/null || break
+    done
+    ip "$1" route del local "$2" dev lo table $table 2>/dev/null
+}
+
+# Usage: tproxy_chain TOOL ADDRESS PRIVATE_RANGES
+tproxy_chain() {
+    t=$1 to=$2
+    chain "$t" mangle T9_PROXY || return 1
+    "$t" -t mangle -A T9_PROXY -m addrtype --dst-type LOCAL -j RETURN || return 1
+    for net in $3; do "$t" -t mangle -A T9_PROXY -d "$net" -j RETURN || return 1; done
+    for p in tcp udp; do
+        "$t" -t mangle -A T9_PROXY -p $p --dport 53 -j RETURN || return 1
+        "$t" -t mangle -A T9_PROXY -p $p -j TPROXY --on-ip "$to" --on-port $port --tproxy-mark $mark/$mark || return 1
+    done
+}
+
+fw_up() {
+    # Bridge filtering runs the rules twice and breaks TPROXY.
+    for f in ip ip6; do
+        [ -e "$nf-${f}tables" ] || continue
+        [ -e "$run/$f.old" ] || cat "$nf-${f}tables" >"$run/$f.old"
+        echo 0 >"$nf-${f}tables"
+    done
+
+    # Handle both, even if one of them fails. Rebuilding empties a chain for a
+    # moment, so leave good rules alone.
+    fw=0
+    fw4_ok || fw4_up || fw=1
+    fw6_ok || fw6_up || fw=1
+    return $fw
+}
+
+fw4_up() {
+    route_up -4 0.0.0.0/0 || return 1
+    tproxy_chain iptables 127.0.0.1 "$private4" || return 1
+    hook iptables mangle PREROUTING T9_PROXY || return 1
+    chain iptables nat T9_DNS || return 1
+    for p in tcp udp; do
+        iptables -t nat -A T9_DNS -p $p --dport 53 -j REDIRECT --to-ports $dns_port || return 1
+    done
+    hook iptables nat PREROUTING T9_DNS
+}
+
+fw6_up() {
+    # Devices use only IPv4 DNS. Refusing DNS over IPv6 makes them switch at once.
+    chain ip6tables filter T9_V6DNS || return 1
+    for p in tcp udp; do ip6tables -A T9_V6DNS -p $p --dport 53 -j REJECT || return 1; done
+    hook ip6tables filter INPUT T9_V6DNS || return 1
+    if [ "$IPV6" = proxy ]; then
+        route_up -6 ::/0 || return 1
+        tproxy_chain ip6tables ::1 "$private6" || return 1
+        hook ip6tables mangle PREROUTING T9_PROXY || return 1
+        hook ip6tables filter FORWARD T9_V6DNS || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
+        unchain ip6tables filter T9_NOV6
+    else
+        chain ip6tables filter T9_NOV6 || return 1
+        ip6tables -A T9_NOV6 -j REJECT || return 1
+        hook ip6tables filter FORWARD T9_NOV6 || return 1
+        drop ip6tables mangle PREROUTING -i "$LAN" -j T9_PROXY
+        unchain ip6tables mangle T9_PROXY
+    fi
+    return 0
+}
+
+fw_down() {
+    for t in iptables ip6tables; do
+        drop $t mangle PREROUTING -i "$LAN" -j T9_PROXY
+        unchain $t mangle T9_PROXY
+    done
+    drop iptables nat PREROUTING -i "$LAN" -j T9_DNS
+    unchain iptables nat T9_DNS
+    drop ip6tables filter INPUT -i "$LAN" -j T9_V6DNS
+    drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
+    unchain ip6tables filter T9_V6DNS
+    drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
+    unchain ip6tables filter T9_NOV6
+    route_down -4 0.0.0.0/0
+    route_down -6 ::/0
+    for f in ip ip6; do
+        [ -e "$run/$f.old" ] || continue
+        cat "$run/$f.old" >"$nf-${f}tables"
+        forget "$f.old"
+    done
+    return 0
+}
+
+# Is our chain complete, and the first to get the traffic?
+# Usage: has TOOL TABLE CHAIN OUR_CHAIN LAST_TARGET
+has() {
+    [ "$(rules "$1" "$2" "$3" | head -n 1)" = "$(jump "$3" "$4")" ] &&
+    "$1" -t "$2" -S "$4" 2>/dev/null | tail -n 1 | grep -q -- "-j $5"
+}
+
+routed() { has_rule "$1" && has_route "$1"; }
+
+# The firmware may rebuild its firewall when LTE reconnects.
+fw_ok() {
+    for f in ip ip6; do
+        [ ! -e "$nf-${f}tables" ] || [ "$(cat "$nf-${f}tables")" = 0 ] || return 1
+    done
+    fw4_ok && fw6_ok
+}
+
+fw4_ok() {
+    has iptables mangle PREROUTING T9_PROXY TPROXY &&
+    has iptables nat PREROUTING T9_DNS REDIRECT &&
+    routed -4
+}
+
+fw6_ok() {
+    has ip6tables filter INPUT T9_V6DNS REJECT || return 1
+    if [ "$IPV6" = proxy ]; then
+        has ip6tables filter FORWARD T9_V6DNS REJECT &&
+        has ip6tables mangle PREROUTING T9_PROXY TPROXY &&
+        routed -6
+    else
+        has ip6tables filter FORWARD T9_NOV6 REJECT
+    fi
+}
+
+# ---------- service ----------
+
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+pid_of() { cat "$run/$1.pid" 2>/dev/null; }
+running() { alive "$(pid_of main)"; }
+
+# One command at a time. The lock is in memory, so a reboot clears it.
+lock() {
+    n=0
+    until mkdir "$run/lock" 2>/dev/null; do
+        if ! alive "$(pid_of lock/owner)"; then
+            # Its owner may be between the two steps below, so look twice.
+            sleep 1
+            if ! alive "$(pid_of lock/owner)"; then unlock; continue; fi
+        fi
+        n=$((n+1))
+        [ $n -lt 60 ] || die "another t9proxy command is still running"
+        sleep 1
+    done
+    echo $$ >"$run/lock/owner.pid"
+    trap unlock EXIT
+    trap 'exit 1' INT TERM HUP
+}
+unlock() { rm -f "${run:?}/lock/owner.pid"; rmdir "$run/lock" 2>/dev/null; }
+
+# Unpack sslocal into memory, again if the package has changed.
+prepare() {
+    sum=$(md5sum <"$base/sslocal.gz" 2>/dev/null)
+    if [ ! -x "$run/sslocal" ] || [ -z "$sum" ] || [ "$sum" != "$(cat "$run/sslocal.sum" 2>/dev/null)" ]; then
+        gzip -dc "$base/sslocal.gz" >"$run/sslocal.new" || { forget sslocal.new; die "sslocal.gz is damaged, or memory is full"; }
+        chmod 700 "$run/sslocal.new"
+        mv "$run/sslocal.new" "$run/sslocal"
+        echo "$sum" >"$run/sslocal.sum"
+    fi
+    "$run/sslocal" --version >/dev/null 2>&1 || { forget sslocal; die "sslocal does not run on this device"; }
+}
+
+# Keep the proxy and its rules in place until we are stopped.
+main() {
+    p=$(pid_of main)
+    if [ "$p" != $$ ] && alive "$p"; then die "already running"; fi
+    load
+    echo $$ >"$run/main.pid"
+    echo "$LAN" >"$run/lan"
+    ss='' dm='' lan='' waiting=''
+    trap 'kill $ss $dm 2>/dev/null; exit 0' TERM INT
+    trap '' HUP
+    while :; do
+        pause=5
+        now=$(lan_ip)
+        if [ -n "$now" ]; then
+            if [ "$now" != "$lan" ]; then
+                kill $ss $dm 2>/dev/null
+                wait $ss $dm 2>/dev/null
+                ss='' dm=''
+                write_config "$now"
+            fi
+            if ! fw_ok; then
+                if fw_up; then say "firewall rules set"; else say "could not set every firewall rule, trying again"; fi
+            fi
+            if ! alive "$dm"; then
+                dnsmasq -k -C "$run/dnsmasq.conf" -x "$run/dnsmasq.pid" &
+                dm=$!
+            fi
+            if ! alive "$ss"; then
+                [ -z "$ss" ] || say "sslocal stopped, starting it again"
+                "$run/sslocal" -c "$run/config.json" &
+                ss=$!
+                echo $ss >"$run/sslocal.pid"
+            fi
+        else
+            [ -n "$waiting" ] || say "waiting for $LAN to get an address"
+            waiting=1 pause=1
+        fi
+        # The log lives in memory, so keep it small.
+        if [ "$(wc -c <"$run/log")" -gt 200000 ]; then : >"$run/log"; fi
+        sleep $pause &
+        wait $!
+    done
+}
+
+# Start the service and wait until it works. Fails if it does not.
+launch() {
+    prepare
+    load
+    check_lists
+    forget main.pid sslocal.pid
+    : >"$run/log"
+    if command -v setsid >/dev/null; then
+        setsid "$base/t9proxy" main </dev/null >>"$run/log" 2>&1 &
+    else
+        "$base/t9proxy" main </dev/null >>"$run/log" 2>&1 &
+    fi
+    [ "$1" != boot ] || return 0
+    n=0
+    until alive "$(pid_of sslocal)" && alive "$(pid_of dnsmasq)" && fw_ok; do
+        n=$((n+1))
+        [ $n -lt 25 ] || { say "did not start. Last messages:"; tail -n 15 "$run/log"; return 1; }
+        sleep 1
+    done
+    # Give it time to fail, then make sure it is still the same process.
+    p=$(pid_of sslocal)
+    sleep 7
+    if ! alive "$p" || [ "$p" != "$(pid_of sslocal)" ]; then
+        say "sslocal keeps stopping. Last messages:"
+        tail -n 15 "$run/log"
+        return 1
+    fi
+    alive "$(pid_of dnsmasq)" || { say "dnsmasq keeps stopping. Last messages:"; tail -n 15 "$run/log"; return 1; }
+    say "running. Reconnect your devices so that old connections close."
+}
+
+start() {
+    if running; then say "already running"; return 0; fi
+    tidy
+    launch || { stop; return 1; }
+}
+
+# Runs in the background, so a problem here cannot hold up the T9's own startup.
+boot() {
+    if running; then return 0; fi
+    tidy
+    launch boot
+}
+
+# Stop the programs but leave the rules, so traffic waits instead of going direct.
+halt() {
+    for n in main sslocal dnsmasq; do
+        p=$(pid_of $n)
+        alive "$p" || continue
+        kill "$p"
+        i=0
+        while alive "$p" && [ $i -lt 8 ]; do sleep 1; i=$((i+1)); done
+        if alive "$p"; then kill -9 "$p"; fi
+    done
+    forget main.pid sslocal.pid dnsmasq.pid config.json
+}
+
+stop() {
+    halt
+    # Undo the rules of the interface they were made for, even if settings changed.
+    LAN=$(cat "$run/lan" 2>/dev/null) || LAN=bridge0
+    fw_down
+    say "stopped. Traffic goes out directly."
+}
+
+# End what an earlier run left, even if it was killed. Keep its rules in place
+# unless they are for another interface.
+tidy() {
+    [ -e "$run/lan" ] || return 0
+    [ -n "$LAN" ] || load
+    if [ "$LAN" = "$(cat "$run/lan")" ]; then halt; else stop; fi
+}
+
+restart() {
+    (prepare; load; check_lists) || exit 1
+    load
+    tidy
+    launch || { say "still trying. Until it works, traffic is blocked. To go direct: $base/t9proxy stop"; return 1; }
+}
+
+status() {
+    if running; then echo "service:  running"; else echo "service:  stopped"; fi
+    p=$(pid_of sslocal)
+    if alive "$p"; then
+        echo "sslocal:  running, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB of memory"
+    else echo "sslocal:  stopped"; fi
+    if (load) >/dev/null 2>&1; then
+        load
+        if fw_ok; then echo "firewall: set"; else echo "firewall: not set"; fi
+        echo "default:  $DEFAULT, IPv6 $IPV6"
+    fi
+    free 2>/dev/null | awk '/^Mem/ {print "free RAM: " int($4/1024) " MB"}'
+    [ ! -s "$run/log" ] || { echo "last messages:"; tail -n 8 "$run/log"; }
+}
+
+# Check everything the proxy needs, without changing any traffic.
+check() {
+    bad=0
+    for c in iptables ip6tables ip dnsmasq gzip sed grep awk tail; do
+        command -v $c >/dev/null || { say "missing command: $c"; bad=1; }
+    done
+    prepare
+    for t in iptables ip6tables; do
+        to=127.0.0.1; [ $t = iptables ] || to=::1
+        for tb in mangle filter; do unchain $t $tb T9_TEST; $t -t $tb -N T9_TEST; done
+        $t -t mangle -A T9_TEST -m addrtype --dst-type LOCAL -j RETURN || { say "$t: no addrtype"; bad=1; }
+        $t -t mangle -A T9_TEST -p udp -j TPROXY --on-ip $to --on-port $port --tproxy-mark $mark/$mark || { say "$t: no TPROXY"; bad=1; }
+        $t -A T9_TEST -j REJECT || { say "$t: no REJECT"; bad=1; }
+        for tb in mangle filter; do unchain $t $tb T9_TEST; done
+    done
+    unchain iptables nat T9_TEST
+    iptables -t nat -N T9_TEST
+    iptables -t nat -A T9_TEST -p udp -j REDIRECT --to-ports $dns_port || { say "iptables: no REDIRECT"; bad=1; }
+    unchain iptables nat T9_TEST
+    if ! running; then
+        for v in '-4 0.0.0.0/0' '-6 ::/0'; do
+            set -- $v
+            route_up "$1" "$2" && routed "$1" || { say "ip $1: no policy routing"; bad=1; }
+            route_down "$1" "$2"
+        done
+    fi
+    [ $bad = 0 ] || die "this T9 is missing something the proxy needs. Your traffic is unchanged."
+    say "check passed"
+}
+
+no_boot() {
+    rm -f /etc/init.d/t9proxy
+    update-rc.d t9proxy remove >/dev/null 2>&1
+}
+
+install() {
+    check
+    load
+    check_lists
+    # Turn on start at boot only once it has worked, so a reboot undoes a bad setup.
+    no_boot
+    tidy
+    launch || { stop; die "not installed. Fix the problem above, then run install again."; }
+    cat >$init <<EOF
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides: t9proxy
+# Required-Start:
+# Required-Stop:
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+### END INIT INFO
+case "\$1" in
+    start) mkdir -p $run; $base/t9proxy boot </dev/null >>$run/boot.log 2>&1 & ;;
+    *) exec $base/t9proxy "\$1" ;;
+esac
+# end
+EOF
+    chmod 755 $init
+    if [ ! -x $init ] || [ "$(tail -n 1 $init)" != '# end' ] ||
+       ! update-rc.d t9proxy defaults >/dev/null || ! ls /etc/rc*.d/S*t9proxy >/dev/null 2>&1; then
+        no_boot
+        die "running now, but it could not be set to start at boot. Is / full? Check with: df -h /"
+    fi
+    say "installed. It starts at boot."
+}
+
+uninstall() {
+    no_boot
+    stop
+    forget sslocal sslocal.new sslocal.sum rules.acl dnsmasq.conf log boot.log lan
+    say "removed from startup. Your settings are still in $base."
+}
+
+[ "$(id -u)" = 0 ] || die "run this as root"
+mkdir -p "$run" || die "cannot create $run"
+case "$1" in
+    start|stop|restart|check|install|uninstall|boot) lock; "$1" ;;
+    status|main) "$1" ;;
+    log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
+    *) echo "Usage: t9proxy install | start | stop | restart | status | log | check | uninstall"; exit 2 ;;
+esac
