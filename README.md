@@ -8,7 +8,7 @@ As shipped, everything goes direct and only Spotify goes through your server.
 
 You need root SSH access to the T9. On your server, add a Shadowsocks inbound with method `chacha20-ietf-poly1305`, TCP and UDP both on.
 
-1. Get `t9proxy.tar` from Releases, or run `./build.sh`.
+1. Run `./build.sh` on Linux to make `t9proxy.tar`.
 2. On a computer connected to the T9:
 
    ```sh
