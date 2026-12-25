@@ -448,8 +448,8 @@ main() {
     echo $$ >"$run/main.pid"
     load
     echo "$LAN" >"$run/lan"
-    ss='' dm='' lan='' waiting='' good=''
-    trap 'kill $ss $dm 2>/dev/null; exit 0' TERM INT
+    ss='' dm='' lan='' waiting='' good='' nap=''
+    trap 'kill $ss $dm $nap 2>/dev/null; exit 0' TERM INT
     trap '' HUP
     while :; do
         pause=5
@@ -484,7 +484,9 @@ main() {
         # The log lives in memory, so keep it small.
         if [ "$(wc -c <"$run/log")" -gt 200000 ]; then : >"$run/log"; fi
         sleep $pause &
-        wait $!
+        nap=$!
+        wait $nap
+        nap=''
     done
 }
 
