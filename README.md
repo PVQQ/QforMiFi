@@ -6,28 +6,25 @@ As shipped, everything goes direct and only Spotify goes through your server.
 
 ## Install
 
-You need root SSH access to the T9. On your server, add a Shadowsocks inbound with method `chacha20-ietf-poly1305`, TCP and UDP both on.
+You need root SSH access to the T9. On your server, add a Shadowsocks inbound with method `chacha20-ietf-poly1305`, TCP and UDP both on, and copy its `ss://` link.
 
-1. Run `./build.sh` on Linux to make `qfort9.tar`.
-2. On a computer connected to the T9:
+On a Mac or Linux computer connected to the T9:
 
-   ```sh
-   ssh root@192.168.0.1 'tar -xf - -C /data' < qfort9.tar
-   ```
+```sh
+curl -fsSL https://raw.githubusercontent.com/PVQQ/QforT9/main/install.sh | sh
+```
 
-3. On the T9, fill in `SERVER`, `PORT` and `PASSWORD`:
+Paste the link, then enter the T9's SSH password. When it says `installed`, disconnect your devices from the hotspot and connect again.
 
-   ```sh
-   vi /data/qfort9/settings.conf
-   ```
+On Windows, log in to the T9 over SSH and run this there:
 
-4. Install, then disconnect your devices from the hotspot and connect again:
+```sh
+wget -qO- https://raw.githubusercontent.com/PVQQ/QforT9/main/install.sh | sh
+```
 
-   ```sh
-   /data/qfort9/qfort9 install
-   ```
+On a Mac or Linux you can also download this repository, unpack it and run `sh install.sh` in its folder.
 
-Step 2 replaces `settings.conf`, `direct.txt` and `proxy.txt`. Keep a copy when you update.
+To update, run the same command and press Enter when it asks for the link. Your settings and lists stay as they are.
 
 ## Routing
 
@@ -36,7 +33,7 @@ Step 2 replaces `settings.conf`, `direct.txt` and `proxy.txt`. Keep a copy when 
 | `direct` | Everything goes direct, except `proxy.txt` |
 | `proxy` | Everything goes through the server, except `direct.txt` |
 
-Both lists take one domain, IP address or range per line. `proxy.txt` comes with the domains of geosite:spotify. Run `qfort9 restart` after a change.
+The settings and both lists are in `/data/qfort9` on the T9. The lists take one domain, IP address or range per line. `proxy.txt` comes with the domains of geosite:spotify. Run `/data/qfort9/qfort9 restart` after a change.
 
 ## Commands
 
@@ -73,5 +70,5 @@ Both lists take one domain, IP address or range per line. `proxy.txt` comes with
 
 ## Credits
 
-- [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0, MIT License. `build.sh` packs its official ARMv7 release unmodified.
+- [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0, MIT License. `qfort9/sslocal.gz` is `sslocal` from its official ARMv7 release, unmodified. `build.sh` makes that file again.
 - [domain-list-community](https://github.com/v2fly/domain-list-community), MIT License, for the Spotify domains.

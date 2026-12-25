@@ -1,5 +1,5 @@
 #!/bin/sh
-# Download the official ARMv7 build of sslocal, verify it, and pack qfort9.tar.
+# Rebuild qfort9/sslocal.gz from the official ARMv7 release of shadowsocks-rust.
 # Needs curl, tar with xz, gzip and sha256sum.
 set -eu
 ver=v1.25.0
@@ -11,5 +11,4 @@ mkdir -p build
 echo "$sha  build/$file" | sha256sum -c -
 tar -xJf "build/$file" -C build sslocal
 gzip -9cn build/sslocal >qfort9/sslocal.gz
-tar --owner=0 --group=0 --numeric-owner --format=ustar -cf qfort9.tar qfort9
-echo "Built qfort9.tar"
+echo "Built qfort9/sslocal.gz"
