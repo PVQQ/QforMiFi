@@ -1,0 +1,84 @@
+#!/bin/sh
+# Checks how links, settings and lists are read. Needs no root and no network.
+# Usage: tests/unit.sh, or for another shell and awk: SH='busybox sh' AWK='busybox awk' tests/unit.sh
+cd "$(dirname "$0")/.." || exit 1
+SH=${SH:-sh} AWK=${AWK:-awk}
+tmp=$(mktemp -d) || exit 1
+trap 'rm -r "${tmp:?}"' EXIT
+mkdir "$tmp/base" "$tmp/run"
+bad=0
+
+is() {
+    if [ "$2" = "$3" ]; then return; fi
+    echo "FAILED: $1"; echo "  got:    $2"; echo "  wanted: $3"; bad=1
+}
+
+# Load only the functions of a script, not the part that runs it.
+functions="awk() { command $AWK \"\$@\"; }"
+{ echo "$functions"; sed '/^main "\$@"/d' install.sh; } >"$tmp/install"
+{ echo "$functions"; sed '/^\[ "\$(id -u)" = 0 \]/,$d' qfort9/qfort9; } >"$tmp/qfort9"
+
+b64() { printf %s "$1" | base64 | tr -d '\n'; }
+link() { printf '%s\n' "$1" | $SH -c '. "$1"; read_link' sh "$tmp/install" | tr '\n' ' ' | sed 's/ $//'; }
+settings() { echo "SERVER='$1' PORT='$2' METHOD='$3' PASSWORD='$4'"; }
+
+m=chacha20-ietf-poly1305
+damaged='the link is damaged'
+incomplete='the link is incomplete or damaged'
+plain='only plain Shadowsocks is supported, without a plugin, TLS or other transport'
+method='the encryption method is not supported. Use chacha20-ietf-poly1305.'
+user=$(b64 $m:pass)
+
+is 'usual link' "$(link "ss://$user@1.2.3.4:8388#My%20node")" "$(settings 1.2.3.4 8388 $m pass)"
+is 'URL-safe base64' "$(link "ss://$(b64 "$m:p?>~yx" | tr '+/' '-_' | tr -d =)@node.example.com:443/?a=b#x")" "$(settings node.example.com 443 $m 'p?>~yx')"
+is 'escaped padding' "$(link "ss://$(b64 $m:abcd | sed 's/=/%3D/g')@h.example:1")" "$(settings h.example 1 $m abcd)"
+is '2022 method, IPv6' "$(link 'ss://2022-blake3-aes-256-gcm:a%2Bb%2Fc%3D%3Ad%3D@[2001:db8::1]:8888#v6')" "$(settings 2001:db8::1 8888 2022-blake3-aes-256-gcm 'a+b/c=:d=')"
+is 'old form, odd password' "$(link "ss://$(b64 "$m:a@b:c%\"\\\$x&|/@192.0.2.9:8388")#old")" "$(settings 192.0.2.9 8388 $m 'a@b:c%"\$x&|/')"
+is 'spaces and capitals' "$(link "  ss://$(b64 AES-256-GCM:x_y)@1.1.1.1:80 ")" "$(settings 1.1.1.1 80 aes-256-gcm x_y)"
+is '3x-ui method name' "$(link "ss://$(b64 chacha20-poly1305:p)@1.2.3.4:1?type=tcp#a")" "$(settings 1.2.3.4 1 $m p)"
+is 'harmless options' "$(link "ss://$user@1.2.3.4:1/?plugin=&security=none&headerType=none&type=raw")" "$(settings 1.2.3.4 1 $m pass)"
+is 'port with zeros' "$(link "ss://$user@1.2.3.4:00443")" "$(settings 1.2.3.4 443 $m pass)"
+for port in 0 000 65536 99999 123456789012 '' 4x3 -1; do is "port '$port'" "$(link "ss://$user@1.2.3.4:$port")" "$incomplete"; done
+for query in plugin=obfs-local%3Bobfs%3Dhttp v2ray-plugin=x 'type=ws&security=tls' 'type=tcp&headerType=http' 'a=b&type=grpc'; do
+    is "$query" "$(link "ss://$user@1.2.3.4:1/?$query")" "$plain"
+done
+for name in none xchacha20-ietf-poly1305 aes-256-cfb aes-192-gcm; do is "$name" "$(link "ss://$(b64 $name:p)@1.2.3.4:1")" "$method"; done
+is 'other kind of link' "$(link vmess://abc)" 'the link must start with ss://'
+is 'not base64' "$(link 'ss://!!!@1.2.3.4:1')" "$damaged"
+is 'no password' "$(link "ss://$(b64 $m)@1.2.3.4:1")" "$incomplete"
+is 'no port' "$(link "ss://$user@1.2.3.4")" "$incomplete"
+is 'nothing' "$(link ss://)" "$incomplete"
+is 'quote in password' "$(link "ss://$(b64 "$m:it's")@1.2.3.4:1")" 'the password contains a character that is not supported'
+
+# Old SSH servers refuse longer commands.
+is 'length of the remote command' "$($SH -c '. "$1"; [ ${#unpack} -lt 1000 ] && echo fine' sh "$tmp/install")" fine
+
+# ---------- settings and lists ----------
+
+run() { T9_BASE=$tmp/base T9_RUN=$tmp/run $SH -c '. "$0"; '"$1" "$tmp/qfort9" 2>&1; }
+# Usage: with KEY=VALUE... Fills in settings.conf.
+with() {
+    cp qfort9/settings.conf "$tmp/base/settings.conf"
+    for pair in SERVER=1.2.3.4 PASSWORD=p "$@"; do
+        sed "s|^${pair%%=*}=.*|${pair%%=*}='${pair#*=}'|" "$tmp/base/settings.conf" >"$tmp/s"; mv "$tmp/s" "$tmp/base/settings.conf"
+    done
+}
+for pair in PORT=443 PORT=65535 SERVER=node.example.com SERVER=2001:DB8::1 DNS=2606:4700:4700::1111 IPV6=proxy DEFAULT=proxy; do
+    with "$pair"; is "$pair" "$(run 'load && echo fine')" fine
+done
+for pair in PORT=0 PORT=65536 PORT=x PORT= SERVER= PASSWORD= SERVER=1.2.3.999 SERVER=:::: SERVER=1:2 SERVER=::1/64 SERVER=a/b DNS= DNS=1.1.1 DNS=:::: DNS=1.1.1.1/8 DNS=one IPV6=x DEFAULT=x METHOD=A LAN=; do
+    with "$pair"; is "$pair" "$(run 'load && echo fine' | grep -c 'qfort9: ERROR')" 1
+done
+with PORT=00443; is 'PORT=00443' "$(run 'load; write_config 127.0.0.1; sed -n "s/.*server_port\":\([^,]*\),.*/\1/p" $run/config.json')" 443
+
+: >"$tmp/base/proxy.txt"
+entry() { echo "$1" >"$tmp/base/direct.txt"; run 'check_lists && echo fine'; }
+for e in 1.2.3.4 0.0.0.0/0 10.0.0.0/8 ::1 :: 1:: ::/0 2001:db8::/32 2001:DB8::1/128 ::ffff:1.2.3.4 64:ff9b::1.2.3.4 1:2:3:4:5:6:7:8 1:2:3:4:5:6:7:: \
+    example.com '*.Example.com' .example.com a_b.x-y.test com '# a note' 'example.com # a note'; do is "entry $e" "$(entry "$e")" fine; done
+for e in :::: ::: 1:2 :1 1: 12345::1 g::1 1::2::3 1:2:3:4:5:6:7:8:9 1:2:3:4:5:6:7:8:: ::1.2.3.999 1.2.3.4:5 fe80::1%eth0 fe80::/129 ::1/ ::1/08 ::1/6/4 \
+    1.2.3 1.2.3.4.5 256.1.1.1 010.0.0.1 1..2.3 1.2.3.4/33 1.2.3.4/ / example.com/24 'two words' -a.com a-.com a..com ex*mple.com; do
+    is "entry $e" "$(entry "$e" | grep -c 'qfort9: ERROR')" 1
+done
+cp qfort9/direct.txt qfort9/proxy.txt "$tmp/base/"; is 'lists as shipped' "$(run 'check_lists && echo fine')" fine
+
+[ $bad = 0 ] && echo "unit tests passed: $SH, $AWK"
