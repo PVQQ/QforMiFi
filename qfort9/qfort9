@@ -246,16 +246,40 @@ route_down() {
     ip "$1" route del local "$2" dev lo table $table 2>/dev/null
 }
 
-# Usage: tproxy_chain TOOL ADDRESS PRIVATE_RANGES
-tproxy_chain() {
-    t=$1 to=$2
-    chain "$t" mangle T9_PROXY || return 1
-    "$t" -t mangle -A T9_PROXY -m addrtype --dst-type LOCAL -j RETURN || return 1
-    for net in $3; do "$t" -t mangle -A T9_PROXY -d "$net" -j RETURN || return 1; done
-    for p in tcp udp; do
-        "$t" -t mangle -A T9_PROXY -p $p --dport 53 -j RETURN || return 1
-        "$t" -t mangle -A T9_PROXY -p $p -j TPROXY --on-ip "$to" --on-port $port --tproxy-mark $mark/$mark || return 1
-    done
+# The rules of one of our chains, one per line. Usage: wanted TOOL CHAIN
+wanted() {
+    case $2 in
+        T9_PROXY)
+            to=127.0.0.1 private=$private4
+            [ "$1" = iptables ] || to=::1 private=$private6
+            echo '-m addrtype --dst-type LOCAL -j RETURN'
+            for net in $private; do echo "-d $net -j RETURN"; done
+            for p in tcp udp; do
+                echo "-p $p --dport 53 -j RETURN"
+                echo "-p $p -j TPROXY --on-ip $to --on-port $port --tproxy-mark $mark/$mark"
+            done ;;
+        T9_DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REDIRECT --to-ports $dns_port"; done ;;
+        T9_V6DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REJECT"; done ;;
+        T9_NOV6) echo '-j REJECT' ;;
+    esac
+}
+
+# Fill one of our chains. Save what we asked for and how this version of iptables
+# lists it, so that has() can notice any change. Usage: fill TOOL TABLE CHAIN
+fill() {
+    forget "$1.$3"
+    chain "$1" "$2" "$3" || return 1
+    n=0
+    while read -r rule; do
+        "$1" -t "$2" -A "$3" $rule || return 1
+        n=$((n+1))
+    done <<EOF
+$(wanted "$1" "$3")
+EOF
+    # Do not save it if the firmware removed something in the meantime.
+    listed=$(rules "$1" "$2" "$3")
+    [ "$(echo "$listed" | grep -c '^-A')" -eq $n ] || return 1
+    { wanted "$1" "$3"; echo "$listed"; } >"$run/$1.$3"
 }
 
 fw_up() {
@@ -276,30 +300,25 @@ fw_up() {
 
 fw4_up() {
     route_up -4 0.0.0.0/0 || return 1
-    tproxy_chain iptables 127.0.0.1 "$private4" || return 1
+    fill iptables mangle T9_PROXY || return 1
     hook iptables mangle PREROUTING T9_PROXY || return 1
-    chain iptables nat T9_DNS || return 1
-    for p in tcp udp; do
-        iptables -t nat -A T9_DNS -p $p --dport 53 -j REDIRECT --to-ports $dns_port || return 1
-    done
+    fill iptables nat T9_DNS || return 1
     hook iptables nat PREROUTING T9_DNS
 }
 
 fw6_up() {
     # Devices use only IPv4 DNS. Refusing DNS over IPv6 makes them switch at once.
-    chain ip6tables filter T9_V6DNS || return 1
-    for p in tcp udp; do ip6tables -A T9_V6DNS -p $p --dport 53 -j REJECT || return 1; done
+    fill ip6tables filter T9_V6DNS || return 1
     hook ip6tables filter INPUT T9_V6DNS || return 1
     if [ "$IPV6" = proxy ]; then
         route_up -6 ::/0 || return 1
-        tproxy_chain ip6tables ::1 "$private6" || return 1
+        fill ip6tables mangle T9_PROXY || return 1
         hook ip6tables mangle PREROUTING T9_PROXY || return 1
         hook ip6tables filter FORWARD T9_V6DNS || return 1
         drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
         unchain ip6tables filter T9_NOV6
     else
-        chain ip6tables filter T9_NOV6 || return 1
-        ip6tables -A T9_NOV6 -j REJECT || return 1
+        fill ip6tables filter T9_NOV6 || return 1
         hook ip6tables filter FORWARD T9_NOV6 || return 1
         drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
         drop ip6tables mangle PREROUTING -i "$LAN" -j T9_PROXY
@@ -331,15 +350,12 @@ fw_down() {
     return 0
 }
 
-# Is our chain the first to get the traffic, and does it have all its rules?
-# Usage: has TOOL TABLE CHAIN OUR_CHAIN NUMBER_OF_RULES
+# Is our chain the first to get the traffic, with exactly the rules it should have?
+# Usage: has TOOL TABLE CHAIN OUR_CHAIN
 has() {
     [ "$(rules "$1" "$2" "$3" | head -n 1)" = "$(jump "$3" "$4")" ] &&
-    [ "$(rules "$1" "$2" "$4" | wc -l)" -eq "$5" ]
+    [ "$(wanted "$1" "$4"; rules "$1" "$2" "$4")" = "$(cat "$run/$1.$4" 2>/dev/null)" ]
 }
-
-# The number of rules tproxy_chain makes for these ranges
-proxy_rules() { echo $(($# + 5)); }
 
 routed() { has_rule "$1" && has_route "$1"; }
 
@@ -352,26 +368,40 @@ fw_ok() {
 }
 
 fw4_ok() {
-    has iptables mangle PREROUTING T9_PROXY "$(proxy_rules $private4)" &&
-    has iptables nat PREROUTING T9_DNS 2 &&
+    has iptables mangle PREROUTING T9_PROXY &&
+    has iptables nat PREROUTING T9_DNS &&
     routed -4
 }
 
 fw6_ok() {
-    has ip6tables filter INPUT T9_V6DNS 2 || return 1
+    has ip6tables filter INPUT T9_V6DNS || return 1
     # Rules of the other mode would get in the way.
     if [ "$IPV6" = proxy ]; then
-        has ip6tables filter FORWARD T9_V6DNS 2 &&
-        has ip6tables mangle PREROUTING T9_PROXY "$(proxy_rules $private6)" &&
+        has ip6tables filter FORWARD T9_V6DNS &&
+        has ip6tables mangle PREROUTING T9_PROXY &&
         lacks ip6tables filter FORWARD T9_NOV6 &&
         routed -6
     else
-        has ip6tables filter FORWARD T9_NOV6 1 &&
+        has ip6tables filter FORWARD T9_NOV6 &&
         lacks ip6tables filter FORWARD T9_V6DNS &&
         lacks ip6tables mangle PREROUTING T9_PROXY &&
         ! has_rule -6
     fi
 }
+
+# Everything fw_ok looks at, in few steps. While it stays the same, there is no
+# need for the full check.
+glance() {
+    iptables -t mangle -S
+    iptables -t nat -S
+    ip6tables -t mangle -S
+    ip6tables -S
+    ip -4 rule
+    ip -6 rule
+    ip -4 route show table $table
+    cat "$nf-iptables" "$nf-ip6tables"
+    has_route -6 && echo 'IPv6 route'
+} 2>/dev/null
 
 # ---------- service ----------
 
@@ -415,10 +445,10 @@ prepare() {
 main() {
     p=$(pid_of main)
     if [ "$p" != $$ ] && alive "$p"; then die "already running"; fi
-    load
     echo $$ >"$run/main.pid"
+    load
     echo "$LAN" >"$run/lan"
-    ss='' dm='' lan='' waiting=''
+    ss='' dm='' lan='' waiting='' good=''
     trap 'kill $ss $dm 2>/dev/null; exit 0' TERM INT
     trap '' HUP
     while :; do
@@ -431,8 +461,11 @@ main() {
                 ss='' dm=''
                 write_config "$now"
             fi
-            if ! fw_ok; then
-                if fw_up; then say "firewall rules set"; else say "could not set every firewall rule, trying again"; fi
+            seen=$(glance)
+            if [ "$seen" != "$good" ]; then
+                if fw_ok; then good=$seen
+                elif fw_up; then say "firewall rules set"
+                else say "could not set every firewall rule, trying again"; fi
             fi
             if ! alive "$dm"; then
                 dnsmasq -k -C "$run/dnsmasq.conf" -x "$run/dnsmasq.pid" &
@@ -622,7 +655,8 @@ EOF
 uninstall() {
     no_boot
     stop
-    forget sslocal sslocal.new sslocal.sum rules.acl dnsmasq.conf log boot.log lan
+    forget sslocal sslocal.new sslocal.sum rules.acl dnsmasq.conf log boot.log lan \
+        iptables.T9_PROXY iptables.T9_DNS ip6tables.T9_PROXY ip6tables.T9_V6DNS ip6tables.T9_NOV6
     say "removed from startup. Your settings are still in $base."
 }
 

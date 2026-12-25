@@ -93,13 +93,27 @@ setup() {
     cat <<'EOF'
 set -e
 umask 077
-base=/data/qfort9 old=/run/qfort9.old init=/etc/init.d/qfort9
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+base=/data/qfort9 old=/run/qfort9.old init=/etc/init.d/qfort9 pid=/run/qfort9/main.pid
 if [ -d /data/t9proxy ]; then
     echo "Remove the older t9proxy first: /data/t9proxy/t9proxy uninstall; rm -r /data/t9proxy"
     exit 1
 fi
 cd "$(dirname "$0")/qfort9"
 log=${PWD%/*}/log
+
+# Keep a copy of the current version and its state.
+rm -rf $old $base/*.new
+trap 'rm -rf $old' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -d $base ]; then
+    mkdir $old
+    cp -R $base $old/base
+    if [ -f $init ]; then cp -p $init $old/init; fi
+fi
+main=$(cat $pid 2>/dev/null) || :
+running=$($base/qfort9 status 2>/dev/null | grep '^service: *running') || :
 
 # Prepare and check everything before touching /data.
 gzip -t sslocal.gz
@@ -134,6 +148,25 @@ put() {
     chmod 755 $base/qfort9
 }
 
+# Go back to the version, the service and the start at boot from before.
+put_back() {
+    bad=''
+    # A proxy that was just started needs a moment to write its number.
+    sleep 2
+    if [ "$(cat $pid 2>/dev/null)" != "$main" ]; then $base/qfort9 stop; fi
+    cd $old/base && put || bad=1
+    # "check" unpacks the previous sslocal, also if the proxy never stopped.
+    if [ -n "$running" ]; then $base/qfort9 check && $base/qfort9 start || bad=1; fi
+    if [ -f $old/init ]; then
+        cp -p $old/init $init && update-rc.d qfort9 defaults >/dev/null || bad=1
+    else
+        rm -f $init
+        update-rc.d qfort9 remove >/dev/null 2>&1
+    fi
+    if [ -n "$bad" ]; then echo "Not everything could be put back. Run the installer again."
+    else echo "The previous version is back."; fi
+}
+
 finish() {
     result=$?
     set +e
@@ -146,10 +179,7 @@ finish() {
     # 3 means that it works, but could not be set to start at boot.
     if [ $result != 0 ] && [ $result != 3 ] && [ -d $old ]; then
         (echo "This did not work. Putting the previous version back.")
-        {
-            cd $old && put && { [ -z "$on" ] || $base/qfort9 install </dev/null || [ $? = 3 ]; } ||
-                echo "That failed too. Traffic goes direct. Run the installer again."
-        } >$log 2>&1
+        put_back </dev/null >$log 2>&1
         cat $log
     fi
     rm -rf $old
@@ -158,11 +188,7 @@ finish() {
 
 # The messages go to a file until the end, so a lost connection cannot stop this.
 echo "Starting the proxy. This takes about 20 seconds."
-rm -rf $old $base/*.new
-on=$(ls $init /run/qfort9/main.pid 2>/dev/null) || :
-if [ -d $base ] && ! cp -R $base $old; then rm -rf $old; exit 1; fi
 trap finish EXIT
-trap 'exit 1' HUP INT TERM
 put 2>$log
 $base/qfort9 install </dev/null >>$log 2>&1
 EOF

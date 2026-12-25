@@ -132,6 +132,21 @@ iptables nat T9_DNS -p tcp
 ip6tables mangle T9_PROXY -p tcp .*TPROXY
 ip6tables filter T9_V6DNS -p tcp
 EOF
+
+part 'rules are replaced by wrong ones, as many as before'
+contents() { state | grep '^-A T9_'; }
+good=$(contents)
+while read -r change; do
+    on_t9 sh -c "$change" </dev/null || is "$change" failed worked
+    soon "$change" "$good" 12 contents </dev/null
+done <<EOF
+iptables -t nat -R T9_DNS 1 -p udp --dport 53 -j REDIRECT --to-ports 60053
+iptables -t nat -R T9_DNS 1 -p tcp --dport 53 -j REDIRECT --to-ports 53
+iptables -t mangle -D T9_PROXY 1; iptables -t mangle -A T9_PROXY -m addrtype --dst-type LOCAL -j RETURN
+ip6tables -t mangle -R T9_PROXY 1 -p tcp -j RETURN
+ip6tables -R T9_V6DNS 1 -p tcp --dport 53 -j ACCEPT
+EOF
+sleep 3; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves them alone' "$(grep -c 'rules set' $run/log)" "$n"
 is 'TCP' "$(dev tcp 203.0.113.81)" $srv; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
 
 part 'IPv6 from proxy to block, and back'
@@ -195,7 +210,7 @@ part 'the firmware puts its own rules first'
 on_t9 sh -c 'iptables -t mangle -I PREROUTING -p tcp -j ACCEPT; iptables -t nat -I PREROUTING -p udp -j ACCEPT; ip6tables -t mangle -I PREROUTING -p tcp -j ACCEPT'
 soon 'TCP' $srv 12 dev tcp 203.0.113.81; soon 'TCP over IPv6' $srv6 5 dev tcp 2001:db8:3::81; is 'DNS' "$(dev dns other.test A)" 203.0.113.81
 is 'one copy of the rule' "$(state | grep -c 'PREROUTING.*T9_DNS')" 1
-n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves it alone' "$(grep -c 'rules set' $run/log)" "$n"
+sleep 3; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves it alone' "$(grep -c 'rules set' $run/log)" "$n"
 part 'the main loop is killed'
 old=$(pid sslocal); kill -9 "$(pid main)"; q start; is 'the old sslocal is gone' "$(kill -0 "$old" 2>/dev/null || echo gone)" gone; is 'TCP' "$(dev tcp 203.0.113.81)" $srv
 part 'reboot'
@@ -274,17 +289,28 @@ from_t9 "$link"; is 'list with a typo' $? 1
 same; is 'the old one was never stopped' "$(pid sslocal)" "$old"; leftovers; sed -i '$d' $base/proxy.txt "$tmp/kept/proxy.txt"
 { cat "$SS/sslocal"; head -c 900000 /dev/urandom; } | gzip -9 >"$pack/qfort9/sslocal.gz"; pack_web
 head -c $((8300 * 1024 - $(du -sb $base | cut -f1) - 400000)) /dev/zero >/data/other
-from_t9; is '/data is full' $? 1
-same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4; rm /data/other
+old=$(pid main); from_t9; is '/data is full' $? 1
+is 'the old one was never stopped' "$(pid main)" "$old"
+kill -9 "$(pid sslocal)"; soon 'and can still restart after a crash' $srv 15 spotify; is 'with its own program' "$(gzip -dc $base/sslocal.gz | cmp - $run/sslocal && echo yes)" yes; same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4; rm /data/other
 
 printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qfort9/sslocal.gz"; pack_web
 mkdir $base/backup "$tmp/kept/backup"; q uninstall >/dev/null; q start >/dev/null
 from_t9 >/dev/null 2>&1; is 'running but not set to start at boot, with a subfolder' $? 1
-same; works; rmdir $base/backup "$tmp/kept/backup"
-from_t9 >/dev/null 2>&1 & sleep 1
+same; works; is 'still not set to start at boot' "$(ls /etc/init.d/qfort9 /etc/rc*.d/*qfort9 2>/dev/null | wc -l)" 0; rmdir $base/backup "$tmp/kept/backup"
+q stop >/dev/null; from_t9 >/dev/null 2>&1; is 'neither running nor set to start at boot' $? 1
+stopped() { is 'still stopped' "$(q status | head -n 1) $(dev tcp 203.0.113.83)" "service:  stopped $t9"; is 'no rules left' "$(state | grep -cE 'T9_|233')" 0; }
+same; stopped; is 'still not set to start at boot' "$(ls /etc/init.d/qfort9 /etc/rc*.d/*qfort9 2>/dev/null | wc -l)" 0
+q install >/dev/null; q stop >/dev/null; from_t9 >/dev/null 2>&1; is 'set to start at boot but stopped' $? 1
+same; stopped; is 'still starts at boot' "$(starts_at_boot) $(stat -c %a /etc/init.d/qfort9)" '4 755'
 interrupt() { p=$(pgrep -o -f 'qfort9[.][A-Za-z0-9]*/setup') && kill -HUP -- "-$(ps -o pgid= -p "$p" | tr -d ' ')"; }
-for _ in $(seq 20); do ls -d /run/qfort9.old >/dev/null 2>&1 && break; sleep 1; done
-sleep 5; interrupt; sleep 4; interrupt; is 'interrupted twice' $? 0
+cp "$tmp/good.gz" "$pack/qfort9/sslocal.gz"; pack_web
+from_t9 "${link/$srv/[$srv6]}" >/dev/null 2>&1 & for _ in $(seq 9999); do pgrep -f 'qfort9 main' >/dev/null && break; done; interrupt; is 'stopped, and interrupted as the new version starts' $? 0
+soon 'the installer ends' 0 60 pgrep -c -f 'qfort9[.][A-Za-z0-9]*/setup'
+same; stopped; is 'no programs left' "$(pgrep -f "$run/|qfort9 main" | wc -l)" 0
+printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qfort9/sslocal.gz"; pack_web
+q start >/dev/null; from_t9 >/dev/null 2>&1 &
+replaced() { cmp -s $base/sslocal.gz "$pack/qfort9/sslocal.gz" && echo yes; }; soon 'the files are replaced' yes 60 replaced
+sleep 3; interrupt; sleep 4; interrupt; is 'interrupted twice' $? 0
 soon 'the installer ends' 0 60 pgrep -c -f 'qfort9[.][A-Za-z0-9]*/setup'
 same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
 
