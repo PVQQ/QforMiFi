@@ -24,7 +24,7 @@ wget -qO- https://raw.githubusercontent.com/PVQQ/QforT9/main/install.sh | sh
 
 On a Mac or Linux you can also download this repository, unpack it and run `sh install.sh` in its folder.
 
-To update, run the same command and press Enter when it asks for the link. Your settings and lists stay as they are.
+To update, run the same command and press Enter when it asks for the link. Your settings and lists stay as they are. If the new version does not work, the previous one comes back.
 
 ## Routing
 
@@ -55,8 +55,9 @@ The settings and both lists are in `/data/qfort9` on the T9. The lists take one 
   admin page at http://192.168.0.1 and SSH keep working. Use "stop" to go direct.
 - After sslocal restarts, a listed domain such as Spotify can go direct for about
   a minute, until devices look it up again. Reconnecting them fixes it at once.
-- Traffic can go direct for a short time in two cases: at boot, until the rules
-  are set, and if the T9 resets its own firewall, usually for less than 10 seconds.
+- Traffic can go direct for a short time in three cases: at boot, until the rules
+  are set; if the T9 resets its own firewall, usually for less than 10 seconds;
+  and if an update fails, until the previous version is back.
 - If the proxy cannot start at boot, for example because of a typo in
   settings.conf, traffic goes direct. Check "status" after a change.
 - Only TCP and UDP are proxied. Ping and VPN types such as IPsec go direct over
@@ -67,6 +68,10 @@ The settings and both lists are in `/data/qfort9` on the T9. The lists take one 
   encrypted DNS still works, but its traffic follows only IP rules and DEFAULT.
 - The T9's own traffic (updates, time) is not proxied, only connected devices.
 - Even direct traffic passes through sslocal, so the T9's processor limits its speed.
+
+## Tests
+
+`tests/unit.sh` checks how links, settings and lists are read. `tests/network.sh` runs everything else in a simulated network, on a Linux machine you can throw away. GitHub runs both after every change.
 
 ## Credits
 

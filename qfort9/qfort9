@@ -34,25 +34,70 @@ forget() { for n in "$@"; do rm -f "${run:?}/${n:?}"; done; }
 
 load() {
     SERVER='' PORT='' PASSWORD='' METHOD='' DEFAULT='' IPV6='' DNS='' LAN=''
-    [ -r "$base/settings.conf" ] || die "$base/settings.conf is missing"
+    [ -r "$base/settings.conf" ] || die "settings.conf is missing"
     # Editors on Windows add carriage returns, which would end up in the values.
     tr -d '\r' <"$base/settings.conf" >"$run/settings" || die "cannot write to $run"
     sh -n "$run/settings" 2>/dev/null || die "settings.conf has a typo. Check the quotes."
     . "$run/settings"
     forget settings
-    [ -n "$SERVER" ] && [ -n "$PASSWORD" ] || die "fill in SERVER and PASSWORD in $base/settings.conf"
-    case "$PORT" in ''|*[!0-9]*) die "PORT must be a number";; esac
-    [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "PORT must be 1 to 65535"
+    [ -n "$SERVER" ] && [ -n "$PASSWORD" ] || die "fill in SERVER and PASSWORD in settings.conf"
+    PORT=$(echo "$PORT" | sed 's/^0*//')    # JSON does not allow leading zeros
+    case "$PORT" in ''|*[!0-9]*|??????*) die "PORT must be 1 to 65535";; esac
+    [ "$PORT" -le 65535 ] || die "PORT must be 1 to 65535"
     case "$DEFAULT" in proxy|direct) ;; *) die "DEFAULT must be proxy or direct";; esac
     case "$IPV6" in block|proxy) ;; *) die "IPV6 must be block or proxy";; esac
-    case "$SERVER" in *[!A-Za-z0-9.:-]*) die "SERVER must be a plain domain or IP address";; esac
+    case "$SERVER" in
+        *:*) valid "$SERVER" ;;
+        *[!A-Za-z0-9.-]*) false ;;
+        *[!0-9.]*) ;;           # a domain
+        *) valid "$SERVER" ;;
+    esac || die "SERVER must be a plain domain or IP address"
     case "$METHOD" in ''|*[!a-z0-9-]*) die "METHOD is not valid";; esac
-    case "$DNS" in ''|*[!0-9A-Fa-f.:]*) die "DNS must be an IP address";; esac
+    valid "$DNS" || die "DNS must be an IP address"
     case "$LAN" in ''|*[!A-Za-z0-9._-]*) die "LAN is not valid";; esac
 }
 
 lan_ip() {
     ip -4 addr show dev "$LAN" 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n 1
+}
+
+# Print the first line that is not an IP address or range. sslocal would ignore it
+# without a word.
+bad_address() {
+    awk '
+        function v4(s,    part, i) {
+            if (split(s, part, ".") != 4) return 0
+            for (i = 1; i <= 4; i++) if (part[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || part[i] + 0 > 255) return 0
+            return 1
+        }
+        function v6(s,    side, sides, part, parts, groups, i, j) {
+            # The last two groups can be written as an IPv4 address.
+            if (match(s, /:[0-9]+[.][0-9.]*$/)) {
+                if (!v4(substr(s, RSTART + 1))) return 0
+                s = substr(s, 1, RSTART) "0:0"
+            }
+            sides = split(s, side, "::")
+            for (i = 1; i <= sides; i++) {
+                if (side[i] == "") continue
+                parts = split(side[i], part, ":")
+                for (j = 1; j <= parts; j++)
+                    if (part[j] !~ /^[0-9A-Fa-f][0-9A-Fa-f]?[0-9A-Fa-f]?[0-9A-Fa-f]?$/) return 0
+                groups += parts
+            }
+            return sides == 1 ? groups == 8 : sides == 2 && groups < 8
+        }
+        {
+            n = split($0, a, "/")
+            max = index(a[1], ":") ? 128 : 32
+            if (max == 32 ? !v4(a[1]) : !v6(a[1])) n = 0
+            if (n == 2 && (a[2] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || a[2] + 0 > max)) n = 0
+            if (n != 1 && n != 2) { print; exit }
+        }'
+}
+# Is this a single IP address?
+valid() {
+    case "$1" in ''|*[!0-9A-Fa-f.:]*) return 1 ;; esac
+    [ -z "$(echo "$1" | bad_address)" ]
 }
 
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -69,17 +114,9 @@ domains() { entries "$1" | grep -vE ':|^[0-9./]+$'; }
 
 check_lists() {
     for f in direct.txt proxy.txt; do
-        bad=$(addresses "$f" | awk '{
-            ok = split($0, a, "/") <= 2; v6 = index(a[1], ":")
-            if (!v6) {
-                if (split(a[1], b, ".") != 4) ok = 0
-                for (i = 1; i <= 4; i++) if (b[i] == "" || b[i] + 0 > 255) ok = 0
-            }
-            if ($0 ~ /\// && (a[2] == "" || a[2] + 0 > (v6 ? 128 : 32))) ok = 0
-            if (!ok) { print; exit }
-        }')
+        bad=$(addresses "$f" | bad_address)
         [ -z "$bad" ] || die "$f: '$bad' is not a valid address or range"
-        bad=$(entries "$f" | grep -vE '^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$|^[0-9a-f:]*:[0-9a-f:.]*(/[0-9]{1,3})?$|^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$' | head -n 1)
+        bad=$(domains "$f" | grep -vE '^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$' | head -n 1)
         [ -z "$bad" ] || die "$f: '$bad' is not a domain, address or range"
     done
 }
@@ -182,6 +219,9 @@ hook() {
     done
 }
 
+# Is there no such jump rule? Usage: lacks TOOL TABLE CHAIN OUR_CHAIN
+lacks() { ! rules "$1" "$2" "$3" | grep -qxF -e "$(jump "$3" "$4")"; }
+
 has_rule() { ip "$1" rule | grep -q "lookup $table *$"; }
 
 # BusyBox shows nothing for an IPv6 table, so look for a local default route
@@ -261,8 +301,10 @@ fw6_up() {
         chain ip6tables filter T9_NOV6 || return 1
         ip6tables -A T9_NOV6 -j REJECT || return 1
         hook ip6tables filter FORWARD T9_NOV6 || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
         drop ip6tables mangle PREROUTING -i "$LAN" -j T9_PROXY
         unchain ip6tables mangle T9_PROXY
+        route_down -6 ::/0
     fi
     return 0
 }
@@ -289,12 +331,15 @@ fw_down() {
     return 0
 }
 
-# Is our chain complete, and the first to get the traffic?
-# Usage: has TOOL TABLE CHAIN OUR_CHAIN LAST_TARGET
+# Is our chain the first to get the traffic, and does it have all its rules?
+# Usage: has TOOL TABLE CHAIN OUR_CHAIN NUMBER_OF_RULES
 has() {
     [ "$(rules "$1" "$2" "$3" | head -n 1)" = "$(jump "$3" "$4")" ] &&
-    "$1" -t "$2" -S "$4" 2>/dev/null | tail -n 1 | grep -q -- "-j $5"
+    [ "$(rules "$1" "$2" "$4" | wc -l)" -eq "$5" ]
 }
+
+# The number of rules tproxy_chain makes for these ranges
+proxy_rules() { echo $(($# + 5)); }
 
 routed() { has_rule "$1" && has_route "$1"; }
 
@@ -307,25 +352,31 @@ fw_ok() {
 }
 
 fw4_ok() {
-    has iptables mangle PREROUTING T9_PROXY TPROXY &&
-    has iptables nat PREROUTING T9_DNS REDIRECT &&
+    has iptables mangle PREROUTING T9_PROXY "$(proxy_rules $private4)" &&
+    has iptables nat PREROUTING T9_DNS 2 &&
     routed -4
 }
 
 fw6_ok() {
-    has ip6tables filter INPUT T9_V6DNS REJECT || return 1
+    has ip6tables filter INPUT T9_V6DNS 2 || return 1
+    # Rules of the other mode would get in the way.
     if [ "$IPV6" = proxy ]; then
-        has ip6tables filter FORWARD T9_V6DNS REJECT &&
-        has ip6tables mangle PREROUTING T9_PROXY TPROXY &&
+        has ip6tables filter FORWARD T9_V6DNS 2 &&
+        has ip6tables mangle PREROUTING T9_PROXY "$(proxy_rules $private6)" &&
+        lacks ip6tables filter FORWARD T9_NOV6 &&
         routed -6
     else
-        has ip6tables filter FORWARD T9_NOV6 REJECT
+        has ip6tables filter FORWARD T9_NOV6 1 &&
+        lacks ip6tables filter FORWARD T9_V6DNS &&
+        lacks ip6tables mangle PREROUTING T9_PROXY &&
+        ! has_rule -6
     fi
 }
 
 # ---------- service ----------
 
-alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+# Is this one of our processes? After a crash its number can go to another program.
+alive() { [ -n "$1" ] && { tr '\0' ' ' <"/proc/$1/cmdline" | grep -q qfort9; } 2>/dev/null; }
 pid_of() { cat "$run/$1.pid" 2>/dev/null; }
 running() { alive "$(pid_of main)"; }
 
@@ -354,10 +405,10 @@ prepare() {
     if [ ! -x "$run/sslocal" ] || [ -z "$sum" ] || [ "$sum" != "$(cat "$run/sslocal.sum" 2>/dev/null)" ]; then
         gzip -dc "$base/sslocal.gz" >"$run/sslocal.new" || { forget sslocal.new; die "sslocal.gz is damaged, or memory is full"; }
         chmod 700 "$run/sslocal.new"
+        "$run/sslocal.new" --version >/dev/null 2>&1 || { forget sslocal.new; die "sslocal does not run on this device"; }
         mv "$run/sslocal.new" "$run/sslocal"
         echo "$sum" >"$run/sslocal.sum"
     fi
-    "$run/sslocal" --version >/dev/null 2>&1 || { forget sslocal; die "sslocal does not run on this device"; }
 }
 
 # Keep the proxy and its rules in place until we are stopped.
@@ -499,13 +550,15 @@ status() {
     [ ! -s "$run/log" ] || { echo "last messages:"; tail -n 8 "$run/log"; }
 }
 
-# Check everything the proxy needs, without changing any traffic.
+# Check everything the proxy needs, the settings and the lists, without changing
+# any traffic.
 check() {
+    load
+    check_lists
     bad=0
     for c in iptables ip6tables ip dnsmasq gzip sed grep awk tail; do
         command -v $c >/dev/null || { say "missing command: $c"; bad=1; }
     done
-    prepare
     for t in iptables ip6tables; do
         to=127.0.0.1; [ $t = iptables ] || to=::1
         for tb in mangle filter; do unchain $t $tb T9_TEST; $t -t $tb -N T9_TEST; done
@@ -526,6 +579,7 @@ check() {
         done
     fi
     [ $bad = 0 ] || die "this T9 is missing something the proxy needs. Your traffic is unchanged."
+    prepare
     say "check passed"
 }
 
@@ -536,8 +590,6 @@ no_boot() {
 
 install() {
     check
-    load
-    check_lists
     # Turn on start at boot only once it has worked, so a reboot undoes a bad setup.
     no_boot
     tidy
@@ -561,7 +613,8 @@ EOF
     if [ ! -x $init ] || [ "$(tail -n 1 $init)" != '# end' ] ||
        ! update-rc.d qfort9 defaults >/dev/null || ! ls /etc/rc*.d/S*qfort9 >/dev/null 2>&1; then
         no_boot
-        die "running now, but it could not be set to start at boot. Is / full? Check with: df -h /"
+        say "ERROR: running now, but it could not be set to start at boot. Is / full? Check with: df -h /" >&2
+        exit 3
     fi
     say "installed. It starts at boot."
 }

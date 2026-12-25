@@ -70,13 +70,13 @@ read_link() {
             if (server ~ /^\[.*\]$/) server = substr(server, 2, length(server) - 2)
             i = index(user, ":"); method = tolower(substr(user, 1, i - 1)); password = substr(user, i + 1)
             if (method == "chacha20-poly1305") method = "chacha20-ietf-poly1305"   # 3x-ui offers both names
-            if (server !~ /^[A-Za-z0-9.:-]+$/ || port !~ /^[0-9]+$/ || method == "" || password == "")
+            if (server !~ /^[A-Za-z0-9.:-]+$/ || port !~ /^[0-9]+$/ || port + 0 < 1 || port + 0 > 65535 || method == "" || password == "")
                 fail("the link is incomplete or damaged")
             if (method !~ /^(aes-(128|256)-gcm|chacha20-ietf-poly1305|2022-blake3-(aes-(128|256)-gcm|chacha20-poly1305))$/)
                 fail("the encryption method is not supported. Use chacha20-ietf-poly1305.")
             if (password ~ /[\047\001-\037]/) fail("the password contains a character that is not supported")
             print "SERVER=\047" server "\047"
-            print "PORT=\047" port "\047"
+            print "PORT=\047" port + 0 "\047"
             print "METHOD=\047" method "\047"
             print "PASSWORD=\047" password "\047"
         }
@@ -88,22 +88,25 @@ fetch() {
 }
 
 # Runs on the T9, from the unpacked package. An update keeps the lists, and the
-# settings that are not in the link.
+# settings that are not in the link. If it fails, the previous version comes back.
 setup() {
     cat <<'EOF'
 set -e
 umask 077
-base=/data/qfort9
+base=/data/qfort9 old=/run/qfort9.old init=/etc/init.d/qfort9
 if [ -d /data/t9proxy ]; then
     echo "Remove the older t9proxy first: /data/t9proxy/t9proxy uninstall; rm -r /data/t9proxy"
     exit 1
 fi
 cd "$(dirname "$0")/qfort9"
+log=${PWD%/*}/log
+
+# Prepare and check everything before touching /data.
 gzip -t sslocal.gz
-mkdir -p $base
-trap 'rm -f $base/*.new' EXIT
-trap 'exit 1' HUP INT TERM
-[ ! -s $base/settings.conf ] || cp $base/settings.conf settings.conf
+if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
+for f in direct.txt proxy.txt; do
+    if [ -f $base/$f ]; then cp $base/$f $f; fi
+done
 if [ -f server.new ]; then
     awk '{ key = $0; sub(/=.*/, "", key) }
          NR == FNR { new[key] = $0; next }
@@ -112,18 +115,56 @@ if [ -f server.new ]; then
          END { for (key in new) if (!done[key]) print new[key] }' server.new settings.conf >settings.new
     mv settings.new settings.conf
     rm server.new
+elif [ ! -s $base/settings.conf ]; then
+    echo "The first install needs your ss:// link."
+    exit 1
 fi
-for f in *; do
-    case $f in direct.txt|proxy.txt) [ ! -f $base/$f ] || continue ;; esac
-    if cmp -s $f $base/$f; then continue; fi
-    # /data has no room for two copies. The running proxy uses a copy in memory.
-    if [ $f = sslocal.gz ]; then rm -f $base/$f; fi
-    cp $f $base/$f.new
-    sync
-    mv $base/$f.new $base/$f
-done
-chmod 755 $base/qfort9
-$base/qfort9 install </dev/null
+if ! T9_BASE=$PWD sh ./qfort9 check >$log 2>&1; then cat $log; exit 1; fi
+
+# Copy the files in this folder to /data. It has no room for two copies of
+# sslocal.gz. The running proxy uses a copy in memory.
+put() {
+    mkdir -p $base
+    for f in *; do
+        [ -f "$f" ] || continue
+        if cmp -s "$f" "$base/$f"; then continue; fi
+        if [ "$f" = sslocal.gz ]; then rm -f $base/$f; fi
+        cp "$f" "$base/$f.new" && sync && mv "$base/$f.new" "$base/$f" || return 1
+    done
+    chmod 755 $base/qfort9
+}
+
+finish() {
+    result=$?
+    set +e
+    trap - EXIT
+    # A second Ctrl-C must not stop this. The proxy needs TERM later, so do not ignore it.
+    trap '' HUP INT
+    trap : TERM
+    rm -f $base/*.new
+    cat $log
+    # 3 means that it works, but could not be set to start at boot.
+    if [ $result != 0 ] && [ $result != 3 ] && [ -d $old ]; then
+        (echo "This did not work. Putting the previous version back.")
+        {
+            cd $old && put && { [ -z "$on" ] || $base/qfort9 install </dev/null || [ $? = 3 ]; } ||
+                echo "That failed too. Traffic goes direct. Run the installer again."
+        } >$log 2>&1
+        cat $log
+    fi
+    rm -rf $old
+    exit $result
+}
+
+# The messages go to a file until the end, so a lost connection cannot stop this.
+echo "Starting the proxy. This takes about 20 seconds."
+rm -rf $old $base/*.new
+on=$(ls $init /run/qfort9/main.pid 2>/dev/null) || :
+if [ -d $base ] && ! cp -R $base $old; then rm -rf $old; exit 1; fi
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+put 2>$log
+$base/qfort9 install </dev/null >>$log 2>&1
 EOF
 }
 
@@ -175,10 +216,11 @@ main() {
         sh "$tmp/setup"
     else
         say "connecting to the T9 at $host. Enter its SSH password if asked."
-        # Old SSH servers need the two older algorithms.
-        COPYFILE_DISABLE=1 tar -cf - -C "$tmp" setup qfort9 |
+        # Old SSH servers need the two older algorithms. "setup" goes last, so it is
+        # missing if the connection breaks.
+        COPYFILE_DISABLE=1 tar -cf - -C "$tmp" qfort9 setup |
             ssh -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 "root@$host" "$unpack"
-    fi || die "not installed, see above"
+    fi || die "not finished, see above"
 }
 
 main "$@"
