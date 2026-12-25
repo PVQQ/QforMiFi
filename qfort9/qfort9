@@ -222,7 +222,15 @@ hook() {
 # Is there no such jump rule? Usage: lacks TOOL TABLE CHAIN OUR_CHAIN
 lacks() { ! rules "$1" "$2" "$3" | grep -qxF -e "$(jump "$3" "$4")"; }
 
-has_rule() { ip "$1" rule | grep -q "lookup $table *$"; }
+# Every policy rule for our routing table, ours or not
+table_rules() { ip "$1" rule | grep "lookup $table *$"; }
+
+# Is ours there, exactly as we set it, and no other?
+has_rule() {
+    found=$(table_rules "$1")
+    [ "$(echo "$found" | wc -l)" -eq 1 ] &&
+    echo "$found" | grep -q "^$prio:[[:space:]]*from all fwmark $mark lookup $table *$"
+}
 
 # BusyBox shows nothing for an IPv6 table, so look for a local default route
 # (flag 0x80000000) in the kernel's own list.
@@ -230,19 +238,28 @@ has_route() {
     if [ "$1" = -6 ]; then
         grep -qE '^0{32} 00 .* [89a-f][0-9a-f]{7} +lo$' /proc/net/ipv6_route
     else
-        ip -4 route show table $table 2>/dev/null | grep -q '^local'
+        ip -4 route show table $table 2>/dev/null | grep -qE '^local (default|0\.0\.0\.0/0) dev lo( |$)'
     fi
 }
 
 route_up() {
-    has_rule "$1" || ip "$1" rule add fwmark $mark priority $prio table $table || return 1
-    has_route "$1" || ip "$1" route add local "$2" dev lo table $table
+    if ! has_rule "$1"; then
+        rules_down "$1"
+        ip "$1" rule add fwmark $mark priority $prio table $table || return 1
+    fi
+    # "add" fails if there is a wrong default route in our table.
+    has_route "$1" || ip "$1" route add local "$2" dev lo table $table 2>/dev/null ||
+        ip "$1" route replace local "$2" dev lo table $table
+}
+
+rules_down() {
+    while [ -n "$(table_rules "$1")" ]; do
+        ip "$1" rule del table $table 2>/dev/null || break
+    done
 }
 
 route_down() {
-    while has_rule "$1"; do
-        ip "$1" rule del fwmark $mark priority $prio table $table 2>/dev/null || break
-    done
+    rules_down "$1"
     ip "$1" route del local "$2" dev lo table $table 2>/dev/null
 }
 
@@ -276,9 +293,16 @@ fill() {
     done <<EOF
 $(wanted "$1" "$3")
 EOF
-    # Do not save it if the firmware removed something in the meantime.
+    # The firmware can change our rules before we list them. Save the list only if it
+    # has as many rules as we made, and each of them is there.
     listed=$(rules "$1" "$2" "$3")
     [ "$(echo "$listed" | grep -c '^-A')" -eq $n ] || return 1
+    while read -r rule; do
+        "$1" -t "$2" -C "$3" $rule 2>/dev/null
+        case $? in 0|2) ;; *) return 1 ;; esac      # 2: too old to know -C
+    done <<EOF
+$(wanted "$1" "$3")
+EOF
     { wanted "$1" "$3"; echo "$listed"; } >"$run/$1.$3"
 }
 
@@ -298,28 +322,27 @@ fw_up() {
     return $fw
 }
 
+# Repair one of our chains and the jump to it. Leave it alone if it is good,
+# because filling it leaves a short gap. Usage: repair TOOL TABLE CHAIN OUR_CHAIN
+repair() { has "$@" || { fill "$1" "$2" "$4" && hook "$@"; }; }
+
 fw4_up() {
     route_up -4 0.0.0.0/0 || return 1
-    fill iptables mangle T9_PROXY || return 1
-    hook iptables mangle PREROUTING T9_PROXY || return 1
-    fill iptables nat T9_DNS || return 1
-    hook iptables nat PREROUTING T9_DNS
+    repair iptables mangle PREROUTING T9_PROXY || return 1
+    repair iptables nat PREROUTING T9_DNS
 }
 
 fw6_up() {
     # Devices use only IPv4 DNS. Refusing DNS over IPv6 makes them switch at once.
-    fill ip6tables filter T9_V6DNS || return 1
-    hook ip6tables filter INPUT T9_V6DNS || return 1
+    repair ip6tables filter INPUT T9_V6DNS || return 1
     if [ "$IPV6" = proxy ]; then
         route_up -6 ::/0 || return 1
-        fill ip6tables mangle T9_PROXY || return 1
-        hook ip6tables mangle PREROUTING T9_PROXY || return 1
+        repair ip6tables mangle PREROUTING T9_PROXY || return 1
         hook ip6tables filter FORWARD T9_V6DNS || return 1
         drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
         unchain ip6tables filter T9_NOV6
     else
-        fill ip6tables filter T9_NOV6 || return 1
-        hook ip6tables filter FORWARD T9_NOV6 || return 1
+        repair ip6tables filter FORWARD T9_NOV6 || return 1
         drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
         drop ip6tables mangle PREROUTING -i "$LAN" -j T9_PROXY
         unchain ip6tables mangle T9_PROXY
@@ -385,7 +408,7 @@ fw6_ok() {
         has ip6tables filter FORWARD T9_NOV6 &&
         lacks ip6tables filter FORWARD T9_V6DNS &&
         lacks ip6tables mangle PREROUTING T9_PROXY &&
-        ! has_rule -6
+        [ -z "$(table_rules -6)" ]
     fi
 }
 

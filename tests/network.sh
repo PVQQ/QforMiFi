@@ -146,7 +146,31 @@ iptables -t mangle -D T9_PROXY 1; iptables -t mangle -A T9_PROXY -m addrtype --d
 ip6tables -t mangle -R T9_PROXY 1 -p tcp -j RETURN
 ip6tables -R T9_V6DNS 1 -p tcp --dport 53 -j ACCEPT
 EOF
-sleep 3; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves them alone' "$(grep -c 'rules set' $run/log)" "$n"
+sleep 8; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves them alone' "$(grep -c 'rules set' $run/log)" "$n"
+# The counters of a chain start again when it is emptied.
+used() { on_t9 iptables -t mangle -L T9_PROXY 1 -v -x -n | awk '{print ($1 > 0) ? "kept" : "emptied"}'; }
+dev udp 192.168.0.1 >/dev/null; is 'traffic is counted' "$(used)" kept
+on_t9 iptables -t nat -D T9_DNS 1; soon 'a broken chain is repaired' "$good" 12 contents; is 'and the good ones are not touched' "$(used)" kept
+is 'TCP' "$(dev tcp 203.0.113.81)" $srv; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
+
+part 'the policy routing is wrong'
+routing() { on_t9 sh -c 'ip rule | grep 233; ip -6 rule | grep 233; ip route show table 233; grep "^0* 00 .* lo$" /proc/net/ipv6_route | awk "{print \"IPv6\", \$9}"' | sed 's/ *$//'; }
+good=$(routing)
+while read -r change; do
+    on_t9 sh -c "$change" </dev/null || is "$change" failed worked
+    soon "$change" "$good" 12 routing </dev/null
+done <<EOF
+ip rule del table 233; ip rule add fwmark 0x5 priority 100 table 233
+ip rule del table 233; ip rule add fwmark 0x1000000 priority 40000 table 233
+ip rule del table 233; ip rule add from 192.168.0.50 fwmark 0x1000000 priority 100 table 233
+ip rule add fwmark 0x5 priority 90 table 233
+ip route del local default dev lo table 233
+ip route del local default dev lo table 233; ip route add unreachable default table 233
+ip -6 rule del table 233; ip -6 rule add fwmark 0x5 priority 100 table 233
+ip -6 rule add fwmark 0x5 priority 90 table 233
+ip -6 route del local ::/0 dev lo table 233
+ip -6 route del local ::/0 dev lo table 233; ip -6 route add unreachable ::/0 dev lo table 233
+EOF
 is 'TCP' "$(dev tcp 203.0.113.81)" $srv; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
 
 part 'IPv6 from proxy to block, and back'
@@ -210,7 +234,7 @@ part 'the firmware puts its own rules first'
 on_t9 sh -c 'iptables -t mangle -I PREROUTING -p tcp -j ACCEPT; iptables -t nat -I PREROUTING -p udp -j ACCEPT; ip6tables -t mangle -I PREROUTING -p tcp -j ACCEPT'
 soon 'TCP' $srv 12 dev tcp 203.0.113.81; soon 'TCP over IPv6' $srv6 5 dev tcp 2001:db8:3::81; is 'DNS' "$(dev dns other.test A)" 203.0.113.81
 is 'one copy of the rule' "$(state | grep -c 'PREROUTING.*T9_DNS')" 1
-sleep 3; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves it alone' "$(grep -c 'rules set' $run/log)" "$n"
+sleep 8; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves it alone' "$(grep -c 'rules set' $run/log)" "$n"
 part 'the main loop is killed'
 old=$(pid sslocal); kill -9 "$(pid main)"; q start; is 'the old sslocal is gone' "$(kill -0 "$old" 2>/dev/null || echo gone)" gone; is 'TCP' "$(dev tcp 203.0.113.81)" $srv
 part 'reboot'
