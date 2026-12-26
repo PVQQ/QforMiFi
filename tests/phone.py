@@ -15,7 +15,7 @@ client = https.Client(url, pin)
 call = client.request
 assert b'<html data-hotspot' in call('/')
 call('status', expected=403)
-client.login(re.search(rb'QforMiFi Web password [^\n]*: ([a-f0-9]{32})', output.encode())[1])
+client.login(re.search(rb'QforMiFi Web password [^\n]*: (admin)', output.encode())[1])
 assert b'model=t9\n' in call('status')
 assert call('stats') and call('nodes')
 phrase = secrets.token_hex(16).encode() + b'\n'

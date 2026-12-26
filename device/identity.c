@@ -111,7 +111,7 @@ void fingerprint(const Identity *id) {
 }
 
 static int derive(const byte *pwd, size_t len, const byte *salt, byte *out) {
-    if (len<12 || len>128) return -1;
+    if (!len || len>128) return -1;
     for (size_t i=0; i<len; ++i) if (pwd[i]<32 || pwd[i]==127) return -1;
     return mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256,pwd,len,salt,16,600000,32,out);
 }
@@ -145,7 +145,7 @@ int backup_cipher(bool encrypt, const byte *pwd, size_t plen, byte *data, size_t
         memcpy(data,"QMF1",4);
         if (random_bytes(NULL,data+4,28)) goto done;
     } else if (*len<=48 || memcmp(data,"QMF1",4)) goto done;
-    if (derive(pwd,plen,data+4,key) ||
+    if (plen<12 || derive(pwd,plen,data+4,key) ||
         mbedtls_gcm_setkey(&gcm,MBEDTLS_CIPHER_ID_AES,key,256)) goto done;
     if (encrypt) {
         rc=mbedtls_gcm_crypt_and_tag(&gcm,MBEDTLS_GCM_ENCRYPT,*len,data+20,12,data,32,

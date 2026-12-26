@@ -36,7 +36,7 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 **Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
 
-**First installation** · Join the main Wi-Fi and check direct LTE access. All six models use `/data/qformifi` and `/run/qformifi`. To upgrade from v1.3.0 with settings intact, run `/data/qformifi/qformifi update` in a trusted hotspot shell and record the new Web password. If you updated from the older manager and missed the password, run `/data/qformifi/qformifi web reset`. For earlier layouts, use the original uninstaller first.
+**First installation** · Join the main Wi-Fi and check direct LTE access. All six models use `/data/qformifi` and `/run/qformifi`. To upgrade from v1.3.0 or v1.4.0, run `/data/qformifi/qformifi update` in a trusted hotspot shell. Your settings and existing Web password stay in place. New Web logins start with `admin`. For earlier layouts, use the original uninstaller first.
 
 ### Guided setup
 
@@ -97,10 +97,10 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 
 **Default HTTPS setup**
 
-1. **Keep the installation output private.** It gives you the HTTPS address, a random Web password and the certificate’s SHA-256 fingerprint. The password appears only when created. You can now disconnect the computer.
+1. **Keep the installation output private.** Save the HTTPS address and certificate SHA-256 fingerprint. On first installation or after `web reset`, the QforMiFi password is `admin`. Anyone who can reach the dashboard can sign in with this default until you change it. You can now disconnect the computer.
 2. Connect the phone to the hotspot’s **main Wi-Fi**. Open the exact address shown, for example `https://192.168.0.1:8443/`. The hotspot uses the first available port from 8443 to 8452. The factory dashboard keeps its own address and password.
 3. Each hotspot creates its own self-signed certificate. Before entering a password, compare its fingerprint with the installer output or `/data/qformifi/qformifi web status` over trusted SSH. If you cannot verify it, or it changes unexpectedly, stop and use the [SSH manager](#local-manager). A different LAN address generates a new certificate.
-4. Sign in with the **QforMiFi Web password** and change it under **Backup & security**. You can bookmark the page or use **Add to Home Screen** in Safari or Chrome if available. Save only the address. The interface works in English and Chinese, follows the system theme and loads directly from the hotspot.
+4. Sign in with the **QforMiFi Web password**. Before sharing Wi-Fi, choose a password in **Tools → Backup & security → Change password**. Use 1–128 UTF-8 bytes without control characters. Single digits, spaces and non-English text are allowed. You can bookmark the page or use **Add to Home Screen** in Safari or Chrome if available. Save only the address. The interface works in English and Chinese, follows the system theme and loads directly from the hotspot.
 
 <p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with traffic, server, battery and LTE information"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
 
@@ -114,7 +114,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |
-| Back up and restore | Store the encrypted `.qfm` file and its separate password safely. Use 12–128 UTF-8 bytes for each password. A restore replaces the active link, saved servers, failover preference, default route, IPv6 policy and both lists. DNS, Web login, traffic totals and startup settings stay local. Cross-protocol restores need a download. A stopped proxy stays stopped. |
+| Back up and restore | Store the encrypted `.qfm` file and its separate password safely. Use 12–128 UTF-8 bytes for the backup password. A restore replaces the active link, saved servers, failover preference, default route, IPv6 policy and both lists. DNS, Web login, traffic totals and startup settings stay local. Cross-protocol restores need a download. A stopped proxy stays stopped. |
 | Update | Save or discard drafts first. The hotspot downloads the stable release and starts routing. Accepted tasks continue if Wi-Fi drops. Reopen the page and check status and version before retrying. A manager restart clears job history and requires another sign-in. |
 
 - **Privacy.** Five failed logins pause authentication for one minute. Up to four sessions are supported. Sessions expire after 15 minutes without requests or eight hours in total. Sign out on shared phones. Changing the password invalidates sessions. If you lose it, run `/data/qformifi/qformifi web reset` from an authorized shell. This cannot recover a forgotten backup password.
@@ -206,7 +206,7 @@ Prefix each command with `/data/qformifi/qformifi`.
 |---|---|
 | `version` / `status` | Print the version or inspect the service, memory, firewall and recent messages. |
 | `check` | Check settings, lists, tools, routing and kernel support. |
-| `web status` / `web reset` | Show the address and fingerprint, or reset the password and start the manager. |
+| `web status` / `web reset` | Show the address and fingerprint, or reset the Web password to `admin` and start the manager. |
 | `web http` / `web https` | Switch the LAN dashboard protocol. Only one listener runs at a time. |
 | `web off` / `web on` | Disable or enable the manager independently. Upgrades and reboots keep the preference. |
 | `nodes list` | Show names, IDs, protocols, selection and failover preference without saved links. |

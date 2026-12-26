@@ -36,7 +36,7 @@ QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spo
 
 **下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建好的管理服务和 Xray。
 
-**首次安装**　连接热点主 Wi-Fi，确认 LTE 直连正常。六款机型都使用 `/data/qformifi` 和 `/run/qformifi`。从 v1.3.0 升级可在热点授权终端运行 `/data/qformifi/qformifi update`，保留配置并记下新密码。旧管理页升级后若看不到密码，请运行 `/data/qformifi/qformifi web reset`。更早版本目录不同，请先用原版卸载命令清理。
+**首次安装**　连接热点主 Wi-Fi，确认 LTE 直连正常。六款机型都使用 `/data/qformifi` 和 `/run/qformifi`。从 v1.3.0 或 v1.4.0 升级可在热点授权终端运行 `/data/qformifi/qformifi update`。保留原有配置和管理密码，首次启用管理页时密码为 `admin`。更早版本目录不同，请先用原版卸载命令清理。
 
 ### 安装向导
 
@@ -97,10 +97,10 @@ sh install.sh
 
 **默认 HTTPS 登录步骤**
 
-1. **保存安装结果，别把终端截图发给别人。** 安装器会显示 HTTPS 地址、随机管理密码和证书 SHA-256 指纹。密码只在生成时显示一次。此后可以关掉电脑。
+1. **保存安装结果，别把终端截图发给别人。** 记下 HTTPS 地址和证书 SHA-256 指纹。新安装或执行 `web reset` 后，QforMiFi 的管理密码为 `admin`。修改前，能访问管理页的人都可以用默认密码登录。此后可以关掉电脑。
 2. 手机连热点的**主 Wi-Fi**，在浏览器打开安装器显示的完整地址，例如 `https://192.168.0.1:8443/`。服务在 8443 到 8452 中选择第一个空闲端口。原厂管理页的地址和密码保持不变。
 3. 每台热点各自生成自签名证书。输入密码前，请把浏览器显示的证书指纹与安装结果核对，也可通过可信 SSH 运行 `/data/qformifi/qformifi web status` 查看。无法核对或指纹意外变化时，先用[电脑端 SSH 管理](#本地管理页)。热点的 LAN 地址变化后会重新生成证书。
-4. 用 **QforMiFi 管理密码**登录，在「备份与安全」中修改密码。可收藏网址，或在 Safari、Chrome 菜单提供「添加到主屏幕」时添加快捷方式。只保存网址。页面支持中英文，深浅配色跟随系统，所有资源均由热点提供。
+4. 用 **QforMiFi 管理密码**登录。共享 Wi-Fi 前，建议在「工具 → 备份与安全 → 修改管理密码」中改密。允许单个数字、空格、中文等，长度为 1 至 128 个 UTF-8 字节，不能包含控制字符。可收藏网址，或在 Safari、Chrome 菜单提供「添加到主屏幕」时添加快捷方式。只保存网址。页面支持中英文，深浅配色跟随系统，所有资源均由热点提供。
 
 <p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/phone-zh.png" width="26%" alt="手机主页显示流量、节点、电池和蜂窝网络"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/desktop-zh.png" width="71%" alt="电脑浏览器打开同一热点的管理页"></p>
 
@@ -114,7 +114,7 @@ sh install.sh
 | 切换节点 | 最多保存 12 个节点。快速切换不会自动保存新链接。同协议切换无需下载程序。跨协议需要联网下载另一客户端并留足空间。切换后会启动分流。 |
 | 自动故障切换 | 先启用已保存的节点，再添加同协议、不同地址或端口的备用节点。有移动网络路由时，约每分钟检测一次，连续三次 TCP 连接失败才尝试可连通的备用节点。切换后等五分钟再检测。TCP 延迟无法验证账号、UDP 或实际网速。 |
 | 修改分流 | 点选 Spotify、YouTube、Netflix、Disney+、Google 或 ChatGPT，核对域名后保存。全局代理和全局直连会把原名单保留为注释。本地地址和 IPv6 策略仍然生效。要完全绕过客户端，请停止代理。 |
-| 备份与恢复 | 妥善保管加密的 `.qfm` 文件，另存独立的备份密码。两类密码均为 12 至 128 个 UTF-8 字节。恢复会覆盖当前链接、节点库、故障切换偏好、默认策略、IPv6 和两份名单。本机 DNS、管理密码、流量累计和自启设置保持不变。跨协议恢复需要下载。原先停用的代理保持停用。 |
+| 备份与恢复 | 妥善保管加密的 `.qfm` 文件，另存独立的备份密码。备份密码长度为 12 至 128 个 UTF-8 字节。恢复会覆盖当前链接、节点库、故障切换偏好、默认策略、IPv6 和两份名单。本机 DNS、管理密码、流量累计和自启设置保持不变。跨协议恢复需要下载。原先停用的代理保持停用。 |
 | 在线更新 | 先保存或放弃草稿。热点下载稳定版并启动分流。已受理的任务在手机断开 Wi-Fi 后仍会继续。重新打开页面，先确认状态和版本再决定是否重试。管理服务重启会清空任务记录，需要重新登录。 |
 
 - **账号安全**　连续五次登录失败后暂停认证一分钟。最多四个会话，每个会话 15 分钟无请求或累计八小时后过期。共用手机请主动退出。修改密码会让已有会话失效。忘记管理密码时，可在授权终端运行 `/data/qformifi/qformifi web reset`。备份密码遗失后无法找回。
@@ -206,7 +206,7 @@ example.org
 |---|---|
 | `version` / `status` | 查看版本，或查看运行状态、内存、防火墙和最近日志。 |
 | `check` | 检查配置、名单、系统工具、路由和内核支持。 |
-| `web status` / `web reset` | 查看管理地址和证书指纹，或重置密码并启动管理页。 |
+| `web status` / `web reset` | 查看管理地址和证书指纹，或将管理密码重置为 `admin` 并启动管理页。 |
 | `web http` / `web https` | 切换局域网管理协议，同时只监听一种协议。 |
 | `web off` / `web on` | 单独关闭或开启管理服务，升级和重启保留选择。 |
 | `nodes list` | 只列出节点名称、编号、协议和选中状态，以及自动切换偏好。 |

@@ -175,7 +175,7 @@ static int dispatch(Request *req, byte *data, size_t *len, int *status) {
     if (job.pid) return 4;
     if (!strcmp(action,"password") || !strcmp(action,"backup") || !strcmp(action,"restore")) {
         byte *delim=memchr(data,'\n',n);
-        if (!delim || delim-data>128 || delim-data<12) return 2;
+        if (!delim || delim-data>128 || delim-data<(!strcmp(action,"password") ? 1 : 12)) return 2;
         byte password[128];
         size_t plen=(size_t)(delim-data);
         memcpy(password,data,plen);
@@ -381,12 +381,10 @@ int main(int argc, char **argv) {
     umask(077);
     if (argc==4 && !strcmp(argv[1],"ping")) return ping_server(argv[2],argv[3]);
     if (argc==2 && !strcmp(argv[1],"reset")) {
-        byte raw[16];
-        char pass[33];
-        if (random_bytes(NULL,raw,sizeof raw)) return 1;
-        hex(pass,raw,sizeof raw);
-        if (change_password((byte *)pass,32)) return 1;
-        printf("QforMiFi Web password / 管理密码: %s\n",pass);
+        static const byte pass[]="admin";
+        if (change_password(pass,sizeof pass-1)) return 1;
+        puts("Change it in Tools before sharing Wi-Fi. / 请在共享 Wi-Fi 前到工具中修改管理密码。");
+        puts("QforMiFi Web password / 管理密码: admin");
         return 0;
     }
     if (argc<3 || argc>5) return 2;

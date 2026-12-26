@@ -390,7 +390,7 @@ if [ "${MIFI_SNAPSHOT:-}" = yes ]; then
     exit 0
 fi
 $base/qformifi install </dev/null >>$log 2>&1
-# Emit a new, device-specific password only on the authenticated terminal.
+# Show first sign-in instructions on the authenticated terminal.
 # Management is optional: a firmware limitation must not break working traffic.
 if ! "$base/qformifi" web activate; then
     echo "Web unavailable. Check LAN, ports and space. Run $base/qformifi web reset."

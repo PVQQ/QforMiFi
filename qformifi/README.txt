@@ -2,9 +2,12 @@ QforMiFi   https://github.com/PVQQ/QforMiFi
 English   https://github.com/PVQQ/QforMiFi/blob/main/README.md
 中文      https://github.com/PVQQ/QforMiFi/blob/main/README.zh-CN.md
 
-Join the main Wi-Fi. Use the installer’s HTTPS URL and Web password.
+Join the main Wi-Fi. Open the HTTPS URL shown by the installer.
+New installs and web reset use admin. Upgrades keep your password.
+Change it in Tools before sharing Wi-Fi.
 Compare the certificate fingerprint before signing in. Stop keeps Web online.
-手机连主 Wi-Fi，打开安装器显示的 HTTPS 地址。核对证书指纹后用独立管理密码登录。
+手机连主 Wi-Fi，打开安装器显示的 HTTPS 地址。核对证书指纹后用管理密码登录。
+新安装和 web reset 的默认密码是 admin。升级保留原密码。共享 Wi-Fi 前请在工具中修改。
 停止分流后仍可管理。电脑备用方式为发行包内的 python3 manage.py。
 
 Use web http only on trusted Wi-Fi. It sends credentials in clear text.

@@ -286,7 +286,7 @@ class Hotspot:
         if action == 'restore':
             self.restore = True
         elif action == 'password':
-            assert body == b'sample-password\nexample-secret'
+            assert body == b'sample-password\n7'
             self.password = True
         elif action == 'save':
             spec, lists = body.split(b'\n', 1)
@@ -565,8 +565,10 @@ def mobile(browser):
     assert bytes(page.evaluate('window.restoreBytes')) == b'example-secret\n\x00encrypted backup fixture\xff'
     click('change')
     el('current').fill('sample-password')
-    el('secret').fill('example-secret')
-    el('repeat').fill('example-secret')
+    expect(el('proceed')).to_be_disabled()
+    el('secret').fill('7')
+    el('repeat').fill('7')
+    expect(el('proceed')).to_be_enabled()
     click('proceed')
     assert s.password
     expect(el('login')).to_be_visible()

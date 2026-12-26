@@ -169,7 +169,14 @@ def exercise(client, run, password, snapshot):
     client.login(password)
     changed = secrets.token_hex(16).encode()
     call('password', b'wrong-password\n' + changed, 403)
-    call('password', password + b'\nshort', 400)
+    for invalid in (b'', b'x' * 129, b'x\ny'):
+        call('password', password + b'\n' + invalid, 400)
+    for short in (b'7', ' 密! '.encode()):
+        call('password', password + b'\n' + short)
+        call('status', expected=403)
+        call('login', password, 403)
+        client.login(short)
+        password = short
     call('password', password + b'\n' + changed)
     call('status', expected=403)
     call('login', password, 403)
@@ -195,6 +202,7 @@ def browser_test(origin, password, run):
         assert mobile.locator('.logo').evaluate("el => el.getBoundingClientRect().width <= 40")
         assert mobile.evaluate("getComputedStyle(document.body).margin === '0px'")
         assert mobile.evaluate("Array.from(document.querySelectorAll('svg')).every(el => el.hasAttribute('width') && el.hasAttribute('height'))")
+        assert 'admin' in mobile.locator('[data-t="loginTip"]').text_content()
         if origin.startswith('http:'):
             assert 'unencrypted' in mobile.locator('[data-t="loginTip"]').text_content()
         mobile.locator('#password').fill(password.decode())
@@ -245,7 +253,7 @@ def exercise_mode(args, plaintext):
         snapshot = bytes(range(256)) * 160
         (base / 'snapshot').write_bytes(snapshot)
         password = subprocess.check_output([BINARY, 'reset'], cwd=base, timeout=10).split()[-1]
-        assert re.fullmatch(b'[0-9a-f]{32}', password)
+        assert password == b'admin'
         identity = subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10)
         assert subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10) == identity
         assert all(p.stat().st_mode & 0o077 == 0 for p in base.glob('.web.*'))

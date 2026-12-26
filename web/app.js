@@ -94,7 +94,7 @@ const words = {
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
   logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
   httpTip: ['HTTP is unencrypted. Sign in only on trusted Wi-Fi.', 'HTTP 明文传输，请仅在可信 Wi-Fi 登录。'],
-  loginTip: ['Use the QforMiFi password issued at setup. You can change it in Tools.', '使用安装时生成的 QforMiFi 密码。登录后可在工具中修改。'],
+  loginTip: ['The default password is admin. Change it in Tools before sharing Wi-Fi.', '默认密码为 admin。共享 Wi-Fi 前，请在「工具」中修改。'],
   password: ['Management password','管理密码'], change: ['Change password','修改管理密码'],
   new: ['New password','新密码'], repeat: ['Confirm password','再次输入密码'],
   mismatch: ['Passwords differ.','两次输入不一致。'],
@@ -135,6 +135,7 @@ const words = {
   backupAsk: ['Store the password separately. It cannot be recovered.','请单独保管密码，遗忘后无法找回。'],
   restoreAsk: ['Replace saved servers and rules with this backup?','用备份覆盖已保存的节点和分流规则？'],
   passphrase: ['Backup password','备份密码'], file: ['Backup file','备份文件'],
+  changeTip: ['1–128 UTF-8 bytes.','长度为 1–128 个 UTF-8 字节。'],
   secretTip: ['12–128 UTF-8 bytes.','长度为 12–128 个 UTF-8 字节。'],
   presets: ['Tap to add or remove common domains on the proxy list. Review and save to apply.','点选可添加或移除代理名单中的常用域名，核对后保存生效。'],
   custom: ['Use lists','按名单'], allDirect: ['All direct','全局直连'], allProxy: ['All proxy','全局代理'],
@@ -385,7 +386,7 @@ function render() {
   for (const b of $all('[data-t]')) b.textContent = t(b.dataset.t)
   set('local',t(hot?'wifi':'local'))
   for (const k of ['refresh','logout']) $(k).setAttribute('aria-label',t(k))
-  if (hot && location.protocol==='http:') document.querySelector('[data-t="loginTip"]').textContent = t('httpTip')
+  if (hot && location.protocol==='http:') document.querySelector('[data-t="loginTip"]').textContent += ' ' + t('httpTip')
   $('logout').hidden = !hot || !signed
   $('login').hidden = signed || !hot
   $('login').querySelector('button').disabled = busy
@@ -551,6 +552,7 @@ function ask(name,n) {
   $('secretBox').hidden = !['change','backup','restore'].includes(name)
   $('repeatBox').hidden = name==='restore'
   set('secretTitle',t(name==='change'?'new':'passphrase'))
+  set('secretTip',t(name==='change'?'changeTip':'secretTip'))
   validate()
   $('confirm').showModal()
   $('confirm').querySelector('div:not([hidden]) > input')?.focus()
@@ -565,7 +567,7 @@ function validate() {
     !$('nameBox').hidden && (!name || bytes(name)>96 || /\p{Cc}/u.test(name)) ||
     !$('fileBox').hidden && !$('file').files.length ||
     !$('currentBox').hidden && !value('current') ||
-    !$('secretBox').hidden && (mismatch || bytes(pass)<12 || bytes(pass)>128 || /\p{Cc}/u.test(pass))
+    !$('secretBox').hidden && (mismatch || bytes(pass)<(action==='change'?1:12) || bytes(pass)>128 || /\p{Cc}/u.test(pass))
 }
 function submit() {
   const link = value('link').trim()
