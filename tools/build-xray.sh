@@ -22,8 +22,8 @@ for arch in arm amd64; do
     GOARCH=$arch GOARM=7 go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w -buildid=' \
         -o "$root/build/xray-$arch" ./qformifi
 done
-gzip -9cn "$root/build/xray-arm" >"$root/qfort9/xray.gz"
-wc -c "$root/build/xray-arm" "$root/qfort9/xray.gz"
-sha256sum "$root/qfort9/xray.gz"
-cp LICENSE "$root/qfort9/LICENSE.Xray"
-GOARCH=arm GOARM=7 python3 "$root/tools/xray-licenses.py" "$root/qfort9/LICENSES.xray.gz"
+gzip -9cn "$root/build/xray-arm" >"$root/qformifi/xray.gz"
+wc -c "$root/build/xray-arm" "$root/qformifi/xray.gz"
+sha256sum "$root/qformifi/xray.gz"
+cp LICENSE "$root/qformifi/LICENSE.Xray"
+GOARCH=arm GOARM=7 python3 "$root/tools/xray-licenses.py" "$root/qformifi/LICENSES.xray.gz"

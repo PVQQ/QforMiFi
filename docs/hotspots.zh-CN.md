@@ -4,7 +4,7 @@
 
 ## 选择机型
 
-**QforMiFi v1.2.0 的六款机型均为模拟测试目标。** 各机型和固件仍需真机验证。先核对机身标签和原运营商。多款设备使用 MDM9207 芯片，单看 RT410 也无法区分 T10 与 A10。点击安装选项值可查看本机的登录、重置和换卡说明。
+**QforMiFi v1.3.0 的六款机型均为模拟测试目标。** 各机型和固件仍需真机验证。先核对机身标签和原运营商。多款设备使用 MDM9207 芯片，单看 RT410 也无法区分 T10 与 A10。点击安装选项值可查看本机的登录、重置和换卡说明。
 
 | 热点 | 型号 | 原运营商 | `MIFI_MODEL` |
 |---|---|---|---|
@@ -27,7 +27,7 @@ ssh my-hotspot 'sh -s' < tools/hotspot-check.sh
 
 脚本无需 root，报告架构、可用空间、内存、启动目录、缺失的命令，以及 `bridge0`、`br0`、`br-lan`、`wlan0`、`ap0` 是否存在。它不会读取密码、修改规则或向第三方上传结果。无法读取的数值显示为 `unknown`。即使看到 `missing_tools=none`，内核也可能缺少必要功能。
 
-**安装器测试**需要已有授权的 root 权限。连接主 Wi-Fi 后，在电脑上进入已校验的 v1.2.0 安装包目录。下面以使用默认地址的 T-Mobile T10 为例，请按实际情况替换机型和 SSH 地址。
+**安装器测试**需要已有授权的 root 权限。连接主 Wi-Fi 后，在电脑上进入已校验的 v1.3.0 安装包目录。下面以使用默认地址的 T-Mobile T10 为例，请按实际情况替换机型和 SSH 地址。
 
 ```sh
 MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
@@ -36,14 +36,14 @@ MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
 VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=ss`。也可直接在热点上预检，例如 `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check`。预检无需节点链接，会检查存储空间、运行选中的程序、检查 LAN 的 IPv4 UDP 53 端口是否有服务监听，并在临时防火墙链中测试 TPROXY。服务未运行时还会临时测试策略路由。这一步不会安装应用。通过后仍需实际测试 DNS 解析、LTE 和节点连通性。
 
 - 只有主 Wi-Fi 的网关地址属于 `br0` 时才指定 `MIFI_LAN=br0`。不要选访客网络或 LTE 上行接口。
-- 若缺少可写的 SysV 启动环境，测试和安装时都可指定 `MIFI_BOOT=manual`。手动模式安装成功后会立即运行，并移除原有的 QforMiFi 自启。以后每次重启都要执行 `/data/qfort9/qformifi start`。
-- 核对输出中的机型和接口，正式安装时使用相同的机型和网络参数。[节点链接](../README.zh-CN.md#节点链接)决定实际安装的引擎。`/data/qfort9` 只保留一种客户端。若空间不足以安装 Xray，可继续使用 Shadowsocks。
+- 若缺少可写的 SysV 启动环境，测试和安装时都可指定 `MIFI_BOOT=manual`。手动模式安装成功后会立即运行，并移除原有的 QforMiFi 自启。以后每次重启都要执行 `/data/qformifi/qformifi start`。
+- 核对输出中的机型和接口，正式安装时使用相同的机型和网络参数。[节点链接](../README.zh-CN.md#节点链接)决定实际安装的引擎。`/data/qformifi` 只保留一种客户端。若空间不足以安装 Xray，可继续使用 Shadowsocks。
 
 ## 安装后确认 IPv6
 
-六款机型新装 v1.2.0 都默认使用 `IPV6='auto'`。两种客户端都使用相同的 IPv6 检测，升级保留原设置，可按[自动检测说明](../README.zh-CN.md#ipv6-自动检测)手动切换。
+六款机型新装 v1.3.0 都默认使用 `IPV6='auto'`。两种客户端都使用相同的 IPv6 检测，升级保留原设置，可按[自动检测说明](../README.zh-CN.md#ipv6-自动检测)手动切换。
 
-在热点上运行 `/data/qfort9/qformifi status`。`IPv6 auto -> proxy` 表示直连和节点的 IPv6 检测都通过了。`IPv6 auto -> block` 时仍可使用 IPv4。若持续显示 `block`，请核对主 LAN 的公网 IPv6 地址、运营商 IPv6 默认路由和内核支持，并确认直连和节点都能通过 IPv6 访问 Cloudflare 的 TCP 及 UDP 53 端口。预检通过只能说明可以安装。
+在热点上运行 `/data/qformifi/qformifi status`。`IPv6 auto -> proxy` 表示直连和节点的 IPv6 检测都通过了。`IPv6 auto -> block` 时仍可使用 IPv4。若持续显示 `block`，请核对主 LAN 的公网 IPv6 地址、运营商 IPv6 默认路由和内核支持，并确认直连和节点都能通过 IPv6 访问 Cloudflare 的 TCP 及 UDP 53 端口。预检通过只能说明可以安装。
 
 ## 分清各类版本号
 
@@ -55,8 +55,7 @@ VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=s
 | `891`（也写作 `0891`）、`1311`、`2602` | 社区常用的 R717 软件版本尾号。有人报告降级后失去蜂窝服务，尚无已确认的通用降级路径。 |
 | `R717F21.FR.2602`、`R717F21.FR.M2602`、`R717F21.FR.A2602` | 同一台 T9 的软件、固件和网页应用可能分别显示这些版本。请保留全部前缀和字母。 |
 | `RT410F21.FR.1792`、`RT410F21.FR.M1792`、`RT410F21.FR.A1792` | [T10 手册第 42 页](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42)中的软件、固件和网页版本示例。不能据此给 A10 选固件。 |
-| `v1.2.0` | QforMiFi 应用版本。在热点上运行 `/data/qfort9/qformifi version` 查看。保留原目录和旧命令 `/data/qfort9/qfort9`。 |
-| `v1.0.0` | 旧版 QforT9，**仅适用于 R717**。用 `/data/qfort9/qfort9 version` 查看。旧安装器会根据 MDM9207 判断是否在热点本机运行，无法用它识别其他机型。 |
+| `v1.3.0` | QforMiFi 应用版本。在热点上运行 `/data/qformifi/qformifi version` 查看。 |
 
 ### 送测样机的版本示例
 
@@ -86,28 +85,15 @@ VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=s
 
 **其他五款**请查看各自的版本和更新菜单。[T10](access.zh-CN.md#t10) 与 [A10](access.zh-CN.md#a10) 共用 RT410 标识，手册截图也可能沿用同一个示例。[LINKZONE 2](access.zh-CN.md#linkzone2)、[TMOHS1](access.zh-CN.md#tmohs1) 和 [Turbo Hotspot 2](access.zh-CN.md#turbo2) 都不能按 R717 的尾号选择固件。当前没有经项目真机验证的可回退版本清单。
 
-<a id="legacy"></a>
-
-### 为什么还能看到 qfort9？
-
-QforT9 是原项目名。安装后可以用 `/data/qfort9/qformifi status` 查看当前机型与运行状态。所有机型都共用以下名称，请勿手工改目录或删掉内部脚本。
-
-| 名称 | 保留原因 |
-|---|---|
-| `/data/qfort9`、`/run/qfort9` | 保存配置、名单与程序，或运行时状态。升级和回滚按原路径查找。 |
-| `qformifi`、`qfort9`、`/etc/init.d/qfort9` | 日常使用 `qformifi`，它会调用原服务脚本。旧命令、进程识别和自启沿用原名。 |
-| `T9_*` 防火墙链 | 供服务检查、修复和清除规则。链名不代表当前机型。 |
-| `T9_HOST`、`QforT9.tar.gz` | 旧环境变量和 v1.0.0 更新器的下载文件名。新安装请用 `MIFI_HOST` 和 `QforMiFi.tar.gz`。 |
-
 ## 恢复上网
 
-改动前先记录 APN，能备份时保存设备设置，并单独备份 `/data/qfort9/` 下的 `settings.conf`、`proxy.txt` 和 `direct.txt`。文件中含密码，请妥善保管。
+改动前先记录 APN，能备份时保存设备设置，并单独备份 `/data/qformifi/` 下的 `settings.conf`、`proxy.txt` 和 `direct.txt`。文件中含密码，请妥善保管。
 
 | 现象 | 处理方法 |
 |---|---|
-| 安装后无法上网 | 执行 `/data/qfort9/qformifi stop`，重新连接主 Wi-Fi，测试 LTE 直连。此时流量直接走运营商网络。若恢复，先检查节点、名单和日志，再启动服务。 |
+| 安装后无法上网 | 执行 `/data/qformifi/qformifi stop`，重新连接主 Wi-Fi，测试 LTE 直连。此时流量直接走运营商网络。若恢复，先检查节点、名单和日志，再启动服务。 |
 | 应用更新报错 | 重试前先查 `version` 和 `status`。如果只是注册开机自启失败，新版代理可能还在运行。重启前请确认启动方式。 |
-| 新版应用有问题 | 选择[适用于本机的版本](https://github.com/PVQQ/QforMiFi/releases)，使用同一版本的压缩包、校验文件和安装器，按照[离线安装与回退步骤](../README.zh-CN.md#离线安装与回退)操作。若在使用 Xray，回退到 v1.1.x 或更早版本前，先用 v1.2.0 安装器切换到可用的 Shadowsocks 链接。回退到 v1.1.0 或更早版本前还需将 `auto` 改成 `block`。仅 R717 可用 v1.0.0。 |
+| 重新安装应用 | 选择目录结构相同且[适用于本机的版本](https://github.com/PVQQ/QforMiFi/releases)，按[离线安装与回退步骤](../README.zh-CN.md#离线安装与回退)校验解压并使用包内的安装器。 |
 | 改错 T9 设置 | 到 **Settings → Device → Backup and Restore**。用 **Back Up Now** 备份，或用 **Choose File → Restore Now** 恢复本机的兼容备份。恢复出厂设置会清除自定义配置，无法指定旧固件。 |
 | LTE 直连也失败 | 先向运营商确认 SIM 状态、套餐和 APN，再决定是否需要恢复系统。 |
 
@@ -132,7 +118,7 @@ T-Mobile 手册介绍了本地上传和在线更新，未承诺可以从 `2602` 
 
 **只有网页权限时**，可保留热点原厂系统。让一台支持 QLite 的路由器保持路由模式，在 **Internet → Repeater** 选择热点 Wi-Fi 作为 [WISP 上游](https://docs.gl-inet.com/router/en/4/interface_guide/internet_repeater/)。两台设备的局域网使用不同网段。先测普通上网，再配置 QLite。两套软件默认分流规则不同，只有连接下游路由器的设备才会使用它的规则。
 
-**反馈兼容性时**，请提供所选客户端、机型、硬件修订、运营商、完整软件版本和只读报告摘要，并说明真机测过哪些项目，例如 TCP/UDP、DNS、IPv6、LTE 重连、重启、卸载和更新失败后的恢复。请勿公开设置、截图、备份、原始日志或 `ss://`、`vless://` 链接。
+**有真机测试结果？** [按机型、固件和客户端记录实测结果](../hardware/README.zh-CN.md)。请检查 JSON 后再分享，勿公开原始报告、日志、配置、备份或节点链接。
 
 ## 资料来源
 

@@ -6,8 +6,8 @@
 set -eo pipefail
 [[ ${THROWAWAY:-} == yes && $EUID == 0 ]] || exit 2
 cd "$(dirname "$0")"
-repo=$(cd .. && pwd) base=/data/qfort9 run=/run/qfort9
-[[ ! -e $base && ! -e $run && ! -e /etc/init.d/qfort9 ]] || exit 2
+repo=$(cd .. && pwd) base=/data/qformifi run=/run/qformifi
+[[ ! -e $base && ! -e $run && ! -e /etc/init.d/qformifi ]] || exit 2
 umask 077
 tmp=$(mktemp -d)
 SS=$tmp/ss
@@ -37,7 +37,7 @@ cleanup() {
             if [[ -f $f ]]; then tail -n 25 "$f"; fi
         done
     fi
-    if [[ -x $base/qfort9 ]]; then q stop >/dev/null 2>&1; fi
+    if [[ -x $base/qformifi ]]; then q stop >/dev/null 2>&1; fi
     jobs -pr | xargs -r kill 2>/dev/null
     for ns in dev t9 net srv; do ip netns del "$ns"; done
     umount /data 2>/dev/null
@@ -48,12 +48,12 @@ trap cleanup EXIT
 mkdir -p /data
 # Native x86-64 binaries need different space from ARM. Check ARM size separately.
 mount -t tmpfs -o size=24m data /data
-cp -a "$repo/install.sh" "$repo/qfort9" "$pack/"
-gzip -9c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"
-gzip -9c "$repo/build/xray-amd64" >"$pack/qfort9/xray.gz"
+cp -a "$repo/install.sh" "$repo/qformifi" "$pack/"
+gzip -9c "$SS/sslocal" >"$pack/qformifi/sslocal.gz"
+gzip -9c "$repo/build/xray-amd64" >"$pack/qformifi/xray.gz"
 cc -std=c99 -O2 -Wall -Wextra -Werror "$repo/tools/probe6.c" -o "$tmp/probe6"
-gzip -9c "$tmp/probe6" >"$pack/qfort9/probe6.gz"
-sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qfort9/qfort9"
+gzip -9c "$tmp/probe6" >"$pack/qformifi/probe6.gz"
+sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qformifi/qformifi"
 
 # Ephemeral identities and a local TLS 1.3 target. No public service is involved.
 keys=$("$tmp/server" x25519)
@@ -94,7 +94,7 @@ vless="vless://$uuid@$srv:8443?security=reality&type=tcp&flow=xtls-rprx-vision&e
 ss="ss://$(printf %s "chacha20-ietf-poly1305:$password" | base64 -w0 | tr '+/' '-_' | tr -d =)@$srv:8388"
 
 part 'ARMv7 REALITY + Vision handshake with the official server'
-gzip -dc "$repo/qfort9/xray.gz" >"$tmp/arm"
+gzip -dc "$repo/qformifi/xray.gz" >"$tmp/arm"
 chmod 700 "$tmp/arm"
 cat >"$tmp/probe.json" <<JSON
 {"server":"$srv","port":8443,"uuid":"$uuid","sni":"$name","publicKey":"$public","shortId":"$sid","fingerprint":"chrome","probe":true}
@@ -186,10 +186,10 @@ test_t9() {
     set_to DEFAULT direct
 
     part 'failed switch restores VLESS'
-    mv "$pack/qfort9/sslocal.gz" "$tmp/good.gz"
-    printf '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qfort9/sslocal.gz"
+    mv "$pack/qformifi/sslocal.gz" "$tmp/good.gz"
+    printf '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qformifi/sslocal.gz"
     if install_link "$ss"; then echo 'broken engine installed'; exit 1; fi
-    mv "$tmp/good.gz" "$pack/qfort9/sslocal.gz"
+    mv "$tmp/good.gz" "$pack/qformifi/sslocal.gz"
     cmp "$tmp/settings.conf" "$base/settings.conf"
     is 'no unused client left in RAM' "$(find "$run" -name 'sslocal*')" ''
     check_engine xray
@@ -213,6 +213,10 @@ for profile in t9 t10 a10 linkzone2 tmohs1 turbo2; do
     fi
     install_link "$vless"
     is 'model' "$(cat "$base/model")" "$profile"
+    q panel status >"$tmp/panel"
+    is 'panel identifies Xray' "$(grep '^engine=' "$tmp/panel")" engine=xray
+    is 'panel knows model' "$(grep '^model=' "$tmp/panel")" "model=$profile"
+    is 'panel omits credentials' "$(count grep -Fc -e "$uuid" -e "$public" "$tmp/panel")" 0
     q status >"$tmp/status"
     is 'no credentials in status' "$(count grep -Fc -e "$uuid" -e "$public" "$tmp/status")" 0
     check_engine xray
@@ -220,7 +224,7 @@ for profile in t9 t10 a10 linkzone2 tmohs1 turbo2; do
     if [[ $profile == t9 ]]; then test_t9; fi
     q stop
     state >"$tmp/firewall"
-    is 'firewall and policy rules removed' "$(count grep -cE 'T9_|233' "$tmp/firewall")" 0
+    is 'firewall and policy rules removed' "$(count grep -cE 'MIFI_|233' "$tmp/firewall")" 0
     is 'no client remains' "$(count pgrep -fc "^$run/(xray|sslocal|probe6) ")" 0
     is 'no credential files remain in RAM' "$(find "$run" -name config.json -o -name probe6.json)" ''
     echo DELETE | q purge

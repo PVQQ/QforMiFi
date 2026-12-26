@@ -21,7 +21,7 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 - **Choose a server.** An `ss://` link installs Shadowsocks. Allow 5 MiB on `/data`. A `vless://` link installs lightweight Xray. Allow 7 MiB on `/data`. Xray supports REALITY + Vision over raw TCP only. Both clients forward TCP and UDP. Only one is installed at a time. See [server links](#server-links).
 - **Test coverage.** Both clients were tested for installation, DNS, TCP, UDP and automatic IPv6 routing on all six profiles. The T9 profile also covered inner TLS with Vision, switching clients and rollback after a failed switch. QEMU tested the ARMv7 binaries separately on an emulated Cortex-A7. Firmware compatibility, minimum available RAM and sustained throughput still need hardware tests.
-- **Upgrading.** QforT9 v1.0.0 supported only the T9. Multi-model support began with v1.1.0. All models use `/data/qfort9/qformifi` to keep upgrades compatible. [Legacy names](docs/hotspots.md#legacy) · [Versions and recovery](docs/hotspots.md#identify-the-version)
+- **Hardware results.** [Look up a firmware or record a test](hardware/README.md). The database starts empty. `python3 tools/hardware.py summary` reads it locally. See [versions and recovery](docs/hotspots.md#identify-the-version).
 
 ## Before you install
 
@@ -32,12 +32,34 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 ## Install
 
-**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the built Xray files.
+**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the built Xray files.
 
-Join the main Wi-Fi and check the web interface and direct LTE connection. Replace `t10` with your [model value](#models-and-protocols), for example `linkzone2` for LINKZONE 2.
+**First installation** · Join the main Wi-Fi and check direct LTE access. Start with a clean device. v1.3.0 uses `/data/qformifi` and `/run/qformifi` on all models. Earlier installations are not migrated. Remove any previous installation using its own uninstaller before proceeding.
+
+### Guided setup
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh
+sh install.sh --wizard
+```
+
+Check the SSH host and verify its key. The wizard reads the model and resources, asks about startup, then identifies the engine from your private link. It shows a summary before running preflight and installing. You may be asked for SSH authentication twice. The language follows your terminal. Set `MIFI_LANG=en` or `MIFI_LANG=zh` to override it. On the hotspot use `sh install.sh --local --wizard`. For a computer with root SSH access, see the [local manager](#local-manager) after installation.
+
+The recommendations count free space plus the space recoverable from an installed client archive. The free-space reading itself shows only currently available space. These are planning estimates. Only preflight checks the files for your configuration.
+
+| Client | Available RAM | Free /data | Free /run |
+|---|---:|---:|---:|
+| Shadowsocks | 24 MiB | 5 MiB | 16 MiB |
+| Lightweight Xray | 48 MiB | 7 MiB | 26 MiB |
+
+The estimate uses `MemAvailable` where possible and approximates it on older kernels. When `/run` is in RAM, extracted files also use memory. Avoid a local installation if resources are tight.
+
+### Manual setup
+
+Skip this section if the wizard succeeded. Replace `t10` with your [model value](#models-and-protocols).
+
+```sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -58,12 +80,27 @@ sh install.sh
 - Preflight checks space, the executable, an IPv4 UDP port 53 listener on the LAN and temporary firewall rules. It tests policy routing if the service is stopped. It needs no server credentials and checks neither DNS responses nor server connectivity. For inventory alone, use the [read-only report](docs/hotspots.md#check-the-hotspot-before-installing).
 - To check your own link without putting it in shell history or process listings, store it as a single line in a private file and run `sh install.sh --check --stdin < node.txt`. Install with `sh install.sh --stdin < node.txt`. Keep the file private and remove it when done.
 - The installer can identify explicit model markers. If it only sees RT410, choose T10 or A10 by original carrier. For a generic chipset, check the label and select your model. Conflicts with detected or saved models stop installation.
-- The SSH default is `192.168.0.1`. Selecting A10 uses `mobile.hotspot` and Turbo Hotspot 2 uses `hotspot.webui`. For a different address, set `export MIFI_HOST=192.168.1.1` with your actual address before preflight. The legacy `T9_HOST` also works.
+- The SSH default is `192.168.0.1`. Selecting A10 uses `mobile.hotspot` and Turbo Hotspot 2 uses `hotspot.webui`. For a different address, set `export MIFI_HOST=192.168.1.1` with your actual address before preflight.
 - The SSH address or a single private interface selects the LAN. If ambiguous, identify the main Wi-Fi gateway interface and set e.g. `export MIFI_LAN=br0`. Updates retain the interface unless explicitly overridden.
-- Startup defaults to SysV. For a read-only init directory or missing `update-rc.d`, set `export MIFI_BOOT=manual` before preflight. Manual mode starts the service now and removes any previous startup entry. Run `/data/qfort9/qformifi start` after reboot. Updates retain the preference. Choose `sysv` to switch back.
+- Startup defaults to SysV. For a read-only init directory or missing `update-rc.d`, set `export MIFI_BOOT=manual` before preflight. Manual mode starts the service now and removes any previous startup entry. Run `/data/qformifi/qformifi start` after reboot. Updates retain the preference. Choose `sysv` to switch back.
 - In a local root shell, place the full package in a temporary directory with enough room. Enter the package directory, set the model, then run `MIFI_ENGINE=xray sh install.sh --local --check` (or use `ss`) followed by `sh install.sh --local`. This path needs no SSH server.
 
-Reconnect clients. On the hotspot run `/data/qfort9/qformifi status`. Check that the service and selected client (`sslocal` or `xray`) are running and the firewall is set. Test both a listed site and an unlisted one.
+Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check that the service and selected client (`sslocal` or `xray`) are running and the firewall is set. Test both a listed site and an unlisted one.
+
+## Local manager
+
+Use the [verified release archive](#offline-installation-and-rollback) matching the installed version. On a Mac or Linux computer with Python 3.9+ and OpenSSH, enter the extracted directory, connect to the main Wi-Fi and run
+
+```sh
+python3 manage.py --model t10
+```
+
+Replace `t10` with your model. To specify the SSH gateway instead, use `python3 manage.py --host 192.168.0.1`. Authenticate in the terminal. Open the private URL it prints in a browser on **this computer**. Keep the terminal open and the URL private. The manager listens only on `127.0.0.1`, reuses one root SSH session and loads no external assets. No Python, Web server or extra port is required on the hotspot.
+
+- **Status** shows the model, client, firewall, IPv6 result and memory. Click Refresh for a new reading. The server address is masked until revealed. The API omits saved credentials.
+- **Routing rules** accepts up to 32 KiB per UTF-8 list. Saving checks the files and restarts a running service. A stopped service stays stopped. If another editor saved first, copy your draft elsewhere before discarding it and reloading. Larger lists can be edited over SSH.
+- **Switch server** accepts a single private link and starts the selected client. **Update** downloads the latest stable release on the hotspot and starts it. After a version change, reopen the manager from the matching release. Save or discard edits before using these controls.
+- Wait for changes to finish, then press Ctrl+C in the terminal to close the manager. The proxy continues running. After a disconnect, check status before retrying. If recovery fails, keep the device powered and check `/run/qformifi.*/old` or `/data/qformifi/.rules.*` privately over SSH. Backups may contain credentials.
 
 ## Server links
 
@@ -83,7 +120,7 @@ vless://UUID@SERVER:443?type=tcp&encryption=none&security=reality&flow=xtls-rprx
 
 ## Routing
 
-Edit `/data/qfort9/settings.conf` on the hotspot. Keep the single quotes. This file is read by a root shell, so keep it private and only use settings you trust. Back up this file and the two lists before upgrades.
+Edit `/data/qformifi/settings.conf` on the hotspot. Keep the single quotes. This file is read by a root shell, so keep it private and only use settings you trust. Back up this file and the two lists before upgrades.
 
 | Setting | Effect |
 |---|---|
@@ -102,7 +139,7 @@ example.org
 203.0.113.0/24
 ```
 
-Run `/data/qfort9/qformifi check`, then `/data/qfort9/qformifi restart`. Reconnect clients to clear old connections. Avoid overlapping entries. Sites sharing a CDN address may follow the same rule.
+Run `/data/qformifi/qformifi check`, then `/data/qformifi/qformifi restart`. Reconnect clients to clear old connections. Avoid overlapping entries. Sites sharing a CDN address may follow the same rule.
 
 Both clients use `SERVER` and `PORT`. For Shadowsocks, `METHOD` and `PASSWORD` hold the cipher and key. For Xray, `METHOD='vless'` selects the client and `PASSWORD` holds the UUID. The installer also sets `SNI`, `PUBLIC_KEY`, `SHORT_ID` and `FINGERPRINT`.
 
@@ -110,12 +147,12 @@ Use the hotspot DNS for domain rules. With Xray, dnsmasq forwards requests to th
 
 ### Automatic IPv6
 
-**Upgrades keep your existing mode.** To opt in after upgrading, set `IPV6='auto'` in `/data/qfort9/settings.conf` and run these commands on the hotspot.
+**Upgrades keep your existing mode.** To opt in after upgrading, set `IPV6='auto'` in `/data/qformifi/settings.conf` and run these commands on the hotspot.
 
 ```sh
-/data/qfort9/qformifi check &&
-/data/qfort9/qformifi restart &&
-/data/qfort9/qformifi status
+/data/qformifi/qformifi check &&
+/data/qformifi/qformifi restart &&
+/data/qformifi/qformifi status
 ```
 
 - `IPv6 auto -> block` is the starting state. IPv4 routing continues. IPv6 needs kernel support for TPROXY and policy routing, a public IPv6 address on the LAN and an IPv6 default route. If the IPv6 listener was unavailable at startup, restart QforMiFi once the firmware is ready.
@@ -127,7 +164,7 @@ Clients still use the hotspot's IPv4 DNS service for A and AAAA records. The fir
 
 ## Commands on the hotspot
 
-Prefix each command with `/data/qfort9/qformifi`.
+Prefix each command with `/data/qformifi/qformifi`.
 
 | Command | Result |
 |---|---|
@@ -138,21 +175,21 @@ Prefix each command with `/data/qfort9/qformifi`.
 | `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
 | `update` | Download and verify the latest stable release. Keep the model, settings and lists. |
 | `uninstall` | Stop routing and disable startup. Files and credentials remain on disk. |
-| `purge` | Type `DELETE` to remove the whole /data/qfort9 directory, including settings and custom files. |
+| `purge` | Type `DELETE` to remove the whole /data/qformifi directory, including settings and custom files. |
 
-To upgrade from QforT9 v1.0.0 on the T9, run `/data/qfort9/qfort9 update`. From v1.1.x, use `/data/qfort9/qformifi update`. Both keep Shadowsocks and the existing settings. To move to Xray, [switch engines](#server-links) with the new installer. SysV installs enable startup by default. A failed upgrade attempts to restore the previous files, service and startup state. If startup registration alone fails, the new version stays running. Free space on / and repeat the install before rebooting.
+When updating a v1.3.0 installation, a failed update attempts to restore the previous files, service and startup state. If only startup registration fails (exit 3), the new version stays running. Free space on `/` and repeat the installation before rebooting.
 
 ## Offline installation and rollback
 
-Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.2.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.3.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.2.0
+cd QforMiFi-v1.3.0
 ```
 
-Select the model, run preflight and install as above. **Before downgrading from Xray to v1.1.x or earlier, switch to a working Shadowsocks link using v1.2.0.** For v1.1.0 or earlier, also change `auto` to `IPV6='block'` in `settings.conf`. Download the target version’s archive and checksum, verify them, and use that archive’s installer. Only the T9 can use v1.0.0. New releases include an identical `QforT9.tar.gz` for legacy updaters. A checksum catches damaged downloads but cannot independently authenticate the publisher.
+Run the wizard or manual steps above. To reinstall a known good build with the same layout, verify its own archive and use its installer. Keep private copies of the settings and lists. A checksum detects damaged downloads but cannot independently authenticate the publisher.
 
 ## Troubleshooting
 
@@ -175,10 +212,10 @@ sh package.sh
 
 The build script fetches the pinned [Xray-core v26.12.22 source](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349), tests this project's client in `xray/` and builds ARMv7 and x86-64 binaries. The release archive in `build/release` contains both compressed ARM clients. Use the release archive for offline installs.
 
-Run `tests/unit.sh` without root. Run `tests/network.sh` and `tests/xray-network.sh` in separate disposable VMs only, following their headers. The tests change network and startup settings. The Shadowsocks suite also changes the root login.
+Run `sh tests/unit.sh`, `sh tests/wizard.sh`, `sh tests/panel.sh`, `python3 tests/manager.py` and `python3 tests/hardware.py` without root. `python3 tests/browser.py` uses Playwright and Chrome with a simulated hotspot. Run `tests/network.sh` and `tests/xray-network.sh` only in separate disposable VMs. Both change networking and startup. The Shadowsocks suite also changes the root login and exercises the SSH manager.
 
 For a release, update the version in the service, installer and release notes together. Push a matching version tag at the tested main commit, or run Release from main. The workflow requires successful push tests.
 
 ## License
 
-[MIT](LICENSE). Includes [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 and Spotify domains from [domain-list-community](https://github.com/v2fly/domain-list-community). The IPv6 probe links against musl. Xray-core is licensed under [MPL 2.0](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/LICENSE). The release includes `qfort9/LICENSE.Xray` and `qfort9/LICENSES.xray.gz` alongside the other upstream licenses.
+[MIT](LICENSE). Includes [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 and Spotify domains from [domain-list-community](https://github.com/v2fly/domain-list-community). The IPv6 probe links against musl. Xray-core is licensed under [MPL 2.0](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/LICENSE). The release includes `qformifi/LICENSE.Xray` and `qformifi/LICENSES.xray.gz` alongside the other upstream licenses.

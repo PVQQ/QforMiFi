@@ -3,6 +3,29 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check manager permissions and device reports
+        run: |
+          python3 tests/manager.py
+          python3 tools/hardware.py check
+          python3 tests/hardware.py
+      - name: Test desktop and phone layouts in Chrome
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          python3 -m pip install 'playwright==1.56.0'
+          WEB_SCREENSHOTS=build/screens python3 tests/browser.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manager-previews
+          path: build/screens/
+          if-no-files-found: error
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -20,19 +43,18 @@ jobs:
           sh tools/build-xray.sh
           build/xray-amd64 --version
           file build/xray-arm
-          wc -c qfort9/xray.gz qfort9/LICENSES.xray.gz
-      - name: Package both clients and verify the legacy archive
+          wc -c qformifi/xray.gz qformifi/LICENSES.xray.gz
+      - name: Verify both clients, manager and device guides
         run: |
           sh package.sh
-          (cd build/release && sha256sum install.sh QforMiFi.tar.gz QforT9.tar.gz SHA256SUMS)
-          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
+          (cd build/release && sha256sum install.sh QforMiFi.tar.gz SHA256SUMS)
           tar -xzf build/release/QforMiFi.tar.gz -C build
-          for path in install.sh docs/*.md tools/* xray/*.go qfort9/*; do
+          for path in install.sh manage.py web/* hardware/* docs/*.md tools/* xray/*.go qformifi/*; do
             cmp "$path" build/QforMiFi-*/"$path"
           done
           # The storage budget includes the client, installer, licenses and lists.
           mkdir build/profile
-          cp -a qfort9/. build/profile/
+          cp -a qformifi/. build/profile/
           cp install.sh build/profile/update.sh
           rm build/profile/sslocal.gz build/profile/LICENSE.shadowsocks-rust
           du -sk build/profile
@@ -47,9 +69,9 @@ jobs:
         with:
           name: network-clients
           path: |
-            qfort9/xray.gz
-            qfort9/LICENSE.Xray
-            qfort9/LICENSES.xray.gz
+            qformifi/xray.gz
+            qformifi/LICENSE.Xray
+            qformifi/LICENSES.xray.gz
             build/xray-amd64
           compression-level: 0
           if-no-files-found: error
@@ -91,11 +113,11 @@ jobs:
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
-        run: shellcheck -e SC2016 tools/build-probe6.sh tools/build-xray.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh tests/xray-network.sh
+        run: shellcheck -e SC2016 tools/build-probe6.sh tools/build-xray.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qformifi/qformifi qformifi/device.sh qformifi/panel.sh tests/device.sh tests/wizard.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh tests/xray-network.sh
       - name: Check the read-only hotspot report
         run: |
           shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
-          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; $sh tests/device.sh; done
+          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; $sh tests/device.sh; SH="$sh" sh tests/wizard.sh; $sh tests/panel.sh; done
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
@@ -104,15 +126,15 @@ jobs:
       - name: Rebuild and test the ARMv7 IPv6 probe
         run: |
           sh tools/build-probe6.sh
-          cmp build/probe6.gz qfort9/probe6.gz
-          cmp build/probe-build/LICENSE.musl qfort9/LICENSE.musl
+          cmp build/probe6.gz qformifi/probe6.gz
+          cmp build/probe-build/LICENSE.musl qformifi/LICENSE.musl
           qemu-arm -cpu cortex-a7 build/probe6 --self-test
       - name: Check the bundled Shadowsocks executable
         run: |
-          gzip -dc qfort9/sslocal.gz > build/original
+          gzip -dc qformifi/sslocal.gz > build/original
           sh build.sh
           cmp build/original build/sslocal
           file build/sslocal
           wc -c build/sslocal
-      - name: Shadowsocks and legacy migration on a fresh runner
+      - name: Shadowsocks and the SSH manager on a fresh runner
         run: sudo THROWAWAY=yes HOTSPOT_RUN=yes ARM_SMOKE=yes unshare --mount --propagation private bash tests/network.sh

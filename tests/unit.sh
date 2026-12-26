@@ -16,7 +16,7 @@ is() {
 # Load only the functions of a script, not the part that runs it.
 functions="awk() { command $AWK \"\$@\"; }"
 { echo "$functions"; sed '/^main "\$@"/d' install.sh; } >"$tmp/install"
-{ echo "$functions"; sed '/^\[ "\$(id -u)" = 0 \]/,$d' qfort9/qfort9; } >"$tmp/qfort9"
+{ echo "$functions"; sed '/^\[ "\$(id -u)" = 0 \]/,$d' qformifi/qformifi; } >"$tmp/qformifi"
 
 b64() { printf %s "$1" | base64 | tr -d '\n'; }
 link() { printf '%s\n' "$1" | $SH -c '. "$1"; read_link' sh "$tmp/install" | tr '\n' ' ' | sed 's/ $//'; }
@@ -99,10 +99,10 @@ is 'length of the remote command' "$($SH -c '. "$1"; [ ${#unpack} -lt 1000 ] && 
 
 # ---------- settings and lists ----------
 
-run() { T9_BASE=$tmp/base T9_RUN=$tmp/run $SH -c '. "$0"; '"$1" "$tmp/qfort9" 2>&1; }
+run() { MIFI_BASE=$tmp/base MIFI_RUN=$tmp/run $SH -c '. "$0"; '"$1" "$tmp/qformifi" 2>&1; }
 # Usage: with KEY=VALUE... Fills in settings.conf.
 with() {
-    cp qfort9/settings.conf "$tmp/base/settings.conf"
+    cp qformifi/settings.conf "$tmp/base/settings.conf"
     for pair in SERVER=1.2.3.4 PASSWORD=p "$@"; do
         sed "s|^${pair%%=*}=.*|${pair%%=*}='${pair#*=}'|" "$tmp/base/settings.conf" >"$tmp/s"; mv "$tmp/s" "$tmp/base/settings.conf"
     done
@@ -134,7 +134,7 @@ for e in :::: ::: 1:2 :1 1: 12345::1 g::1 1::2::3 1:2:3:4:5:6:7:8:9 1:2:3:4:5:6:
     1.2.3 1.2.3.4.5 256.1.1.1 010.0.0.1 1..2.3 1.2.3.4/33 1.2.3.4/ / example.com/24 'two words' -a.com a-.com a..com ex*mple.com; do
     is "entry $e" "$(entry "$e" | grep -c 'qformifi: ERROR')" 1
 done
-cp qfort9/direct.txt qfort9/proxy.txt "$tmp/base/"; is 'lists as shipped' "$(run 'check_lists && echo fine')" fine
+cp qformifi/direct.txt qformifi/proxy.txt "$tmp/base/"; is 'lists as shipped' "$(run 'check_lists && echo fine')" fine
 
 # ---------- firewall rules ----------
 
@@ -147,14 +147,14 @@ iptables() {
         -N|-F) : >"$c" ;;
         -A) echo "-A $name $*" >>"$c" ;;
         -S)
-            if [ "$name" = T9_DNS ] && [ -n "$MEDDLE" ]; then sed "$MEDDLE" "$c" >"$c.new"; mv "$c.new" "$c"; fi
-            echo '-N T9_DNS'; cat "$c" ;;
+            if [ "$name" = MIFI_DNS ] && [ -n "$MEDDLE" ]; then sed "$MEDDLE" "$c" >"$c.new"; mv "$c.new" "$c"; fi
+            echo '-N MIFI_DNS'; cat "$c" ;;
         -X) rm -f "$c" ;;
-        -C) [ -z "$OLD" ] || return 2; grep -qxF -e "-A T9_DNS $*" "$c" ;;
+        -C) [ -z "$OLD" ] || return 2; grep -qxF -e "-A MIFI_DNS $*" "$c" ;;
     esac
 }
 EOF
-filled() { run '. "$run/../iptables"; '"$1"' fill iptables nat T9_DNS && [ -s "$run/iptables.T9_DNS" ] && echo saved'; }
+filled() { run '. "$run/../iptables"; '"$1"' fill iptables nat MIFI_DNS && [ -s "$run/iptables.MIFI_DNS" ] && echo saved'; }
 is 'rules are saved' "$(filled '')" saved
 is 'rules are saved without -C' "$(filled 'OLD=1;')" saved
 is 'a rule is missing' "$(filled 'MEDDLE=1d;')" ''
@@ -162,19 +162,19 @@ is 'a rule is replaced before we look' "$(filled 'MEDDLE=s/tcp/udp/;')" ''
 is 'a port is changed before we look' "$(filled 'MEDDLE=2s/60053/53/;')" ''
 is 'rules swapped before snapshot' "$(filled 'MEDDLE=1h\;1d\;2G;')" ''
 is 'duplicate UDP without -C' "$(filled 'OLD=1; MEDDLE=s/tcp/udp/;')" ''
-is 'the next try works' "$(filled 'MEDDLE=s/tcp/udp/; fill iptables nat T9_DNS; MEDDLE="";')" saved
+is 'the next try works' "$(filled 'MEDDLE=s/tcp/udp/; fill iptables nat MIFI_DNS; MEDDLE="";')" saved
 
 # Check two consecutive probes. Cleanup must not rely on a subshell EXIT trap.
 is 'probe chains removed' "$(run '. "$run/../iptables"
     for i in 1 2; do
-        test_chain iptables nat T9_DNS || exit 1
-        for f in "$run"/T9_TEST_*; do [ ! -e "$f" ] || exit 1; done
+        test_chain iptables nat MIFI_DNS || exit 1
+        for f in "$run"/MIFI_TEST_*; do [ ! -e "$f" ] || exit 1; done
     done
     echo clean')" clean
 is 'failed probe removed' "$(run '. "$run/../iptables"
     populate() { return 1; }
-    test_chain iptables nat T9_DNS && exit 1
-    for f in "$run"/T9_TEST_*; do [ ! -e "$f" ] || exit 1; done
+    test_chain iptables nat MIFI_DNS && exit 1
+    for f in "$run"/MIFI_TEST_*; do [ ! -e "$f" ] || exit 1; done
     echo clean')" clean
 is 'probe route removed' "$(run 'route_up() { : >"$run/route"; }
     route_down() { rm "$run/route"; }

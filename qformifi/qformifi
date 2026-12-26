@@ -10,11 +10,11 @@ SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN=1
 export PATH SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN
 umask 077
 
-base=${T9_BASE:-/data/qfort9}
-run=${T9_RUN:-/run/qfort9}
-init=/etc/init.d/qfort9
+base=${MIFI_BASE:-/data/qformifi}
+run=${MIFI_RUN:-/run/qformifi}
+init=/etc/init.d/qformifi
 
-version=v1.2.0
+version=v1.3.0
 auto_interval=60
 port=60080          # transparent proxy
 dns_port=60053      # DNS for clients
@@ -38,11 +38,12 @@ load() {
     SERVER='' PORT='' PASSWORD='' METHOD='' DEFAULT='' IPV6='' DNS='' LAN=''
     SNI='' PUBLIC_KEY='' SHORT_ID='' FINGERPRINT='' engine=sslocal
     [ -r "$base/settings.conf" ] || die "settings.conf is missing"
+    # Concurrent status reads must not overwrite another process's private copy.
     # Editors on Windows add carriage returns, which would end up in the values.
-    tr -d '\r' <"$base/settings.conf" >"$run/settings" || die "cannot write to $run"
-    sh -n "$run/settings" 2>/dev/null || die "settings.conf has a typo. Check the quotes."
-    . "$run/settings"
-    forget settings
+    tr -d '\r' <"$base/settings.conf" >"$run/settings.$$" || { forget "settings.$$"; die "cannot write to $run"; }
+    sh -n "$run/settings.$$" 2>/dev/null || { forget "settings.$$"; die "settings.conf has a typo. Check the quotes."; }
+    . "$run/settings.$$"
+    forget "settings.$$"
     [ -n "$SERVER" ] && [ -n "$PASSWORD" ] || die "fill in SERVER and PASSWORD in settings.conf"
     PORT=$(echo "$PORT" | sed 's/^0*//')    # JSON does not allow leading zeros
     case "$PORT" in ''|*[!0-9]*|??????*) die "PORT must be 1 to 65535";; esac
@@ -337,7 +338,7 @@ route_down() {
 # The rules of one of our chains, one per line. Usage: wanted TOOL CHAIN
 wanted() {
     case $2 in
-        T9_PROXY)
+        MIFI_PROXY)
             to=127.0.0.1 private=$private4
             [ "$1" = iptables ] || to=::1 private=$private6
             echo '-m addrtype --dst-type LOCAL -j RETURN'
@@ -346,9 +347,9 @@ wanted() {
                 echo "-p $p --dport 53 -j RETURN"
                 echo "-p $p -j TPROXY --on-ip $to --on-port $port --tproxy-mark $mark/$mark"
             done ;;
-        T9_DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REDIRECT --to-ports $dns_port"; done ;;
-        T9_V6DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REJECT"; done ;;
-        T9_NOV6) echo '-j REJECT' ;;
+        MIFI_DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REDIRECT --to-ports $dns_port"; done ;;
+        MIFI_V6DNS) for p in tcp udp; do echo "-p $p --dport 53 -j REJECT"; done ;;
+        MIFI_NOV6) echo '-j REJECT' ;;
     esac
 }
 
@@ -364,7 +365,7 @@ EOF
 
 fill() {
     forget "$1.$3"
-    ref=T9_REF_$$
+    ref=MIFI_REF_$$
     "$1" -t "$2" -N "$ref" || return 1
     if ! populate "$1" "$2" "$ref" "$3"; then
         unchain "$1" "$2" "$ref"
@@ -414,8 +415,8 @@ repair() {
 
 fw4_up() {
     route_up -4 0.0.0.0/0 || return 1
-    repair iptables mangle PREROUTING T9_PROXY || return 1
-    repair iptables nat PREROUTING T9_DNS
+    repair iptables mangle PREROUTING MIFI_PROXY || return 1
+    repair iptables nat PREROUTING MIFI_DNS
 }
 
 fw6_up() {
@@ -423,22 +424,22 @@ fw6_up() {
     # Auto keeps the FORWARD guard even when proxying. Redirected traffic
     # enters INPUT, while packets that miss a hook cannot bypass the proxy.
     if [ "$IPV6" = auto ]; then
-        repair ip6tables filter FORWARD T9_NOV6 || return 1
-        drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
+        repair ip6tables filter FORWARD MIFI_NOV6 || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j MIFI_V6DNS
     fi
-    repair ip6tables filter INPUT T9_V6DNS || return 1
+    repair ip6tables filter INPUT MIFI_V6DNS || return 1
     if [ "$IPV6" = proxy ] || [ "${mode6:-}" = proxy ]; then
         route_up -6 ::/0 || return 1
-        repair ip6tables mangle PREROUTING T9_PROXY || return 1
+        repair ip6tables mangle PREROUTING MIFI_PROXY || return 1
         [ "$IPV6" != auto ] || { routed -6; return; }
-        hook ip6tables filter FORWARD T9_V6DNS || return 1
-        drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
-        unchain ip6tables filter T9_NOV6
+        hook ip6tables filter FORWARD MIFI_V6DNS || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j MIFI_NOV6
+        unchain ip6tables filter MIFI_NOV6
     else
-        repair ip6tables filter FORWARD T9_NOV6 || return 1
-        drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
-        drop ip6tables mangle PREROUTING -i "$LAN" -j T9_PROXY
-        unchain ip6tables mangle T9_PROXY
+        repair ip6tables filter FORWARD MIFI_NOV6 || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j MIFI_V6DNS
+        drop ip6tables mangle PREROUTING -i "$LAN" -j MIFI_PROXY
+        unchain ip6tables mangle MIFI_PROXY
         route_down -6 ::/0
     fi
     return 0
@@ -446,16 +447,16 @@ fw6_up() {
 
 fw_down() {
     for t in iptables ip6tables; do
-        drop $t mangle PREROUTING -i "$LAN" -j T9_PROXY
-        unchain $t mangle T9_PROXY
+        drop $t mangle PREROUTING -i "$LAN" -j MIFI_PROXY
+        unchain $t mangle MIFI_PROXY
     done
-    drop iptables nat PREROUTING -i "$LAN" -j T9_DNS
-    unchain iptables nat T9_DNS
-    drop ip6tables filter INPUT -i "$LAN" -j T9_V6DNS
-    drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
-    unchain ip6tables filter T9_V6DNS
-    drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
-    unchain ip6tables filter T9_NOV6
+    drop iptables nat PREROUTING -i "$LAN" -j MIFI_DNS
+    unchain iptables nat MIFI_DNS
+    drop ip6tables filter INPUT -i "$LAN" -j MIFI_V6DNS
+    drop ip6tables filter FORWARD -i "$LAN" -j MIFI_V6DNS
+    unchain ip6tables filter MIFI_V6DNS
+    drop ip6tables filter FORWARD -i "$LAN" -j MIFI_NOV6
+    unchain ip6tables filter MIFI_NOV6
     if [ -s "$run/lan" ]; then
         route_down -4 0.0.0.0/0
         route_down -6 ::/0
@@ -486,28 +487,28 @@ fw_ok() {
 }
 
 fw4_ok() {
-    has iptables mangle PREROUTING T9_PROXY &&
-    has iptables nat PREROUTING T9_DNS &&
+    has iptables mangle PREROUTING MIFI_PROXY &&
+    has iptables nat PREROUTING MIFI_DNS &&
     routed -4
 }
 
 fw6_ok() {
-    has ip6tables filter INPUT T9_V6DNS || return 1
+    has ip6tables filter INPUT MIFI_V6DNS || return 1
     # Rules of the other mode would get in the way.
     if [ "$IPV6" = auto ] && auto_proxy; then
-        has ip6tables filter FORWARD T9_NOV6 &&
-        lacks ip6tables filter FORWARD T9_V6DNS &&
-        has ip6tables mangle PREROUTING T9_PROXY &&
+        has ip6tables filter FORWARD MIFI_NOV6 &&
+        lacks ip6tables filter FORWARD MIFI_V6DNS &&
+        has ip6tables mangle PREROUTING MIFI_PROXY &&
         routed -6
     elif [ "$IPV6" = proxy ]; then
-        has ip6tables filter FORWARD T9_V6DNS &&
-        has ip6tables mangle PREROUTING T9_PROXY &&
-        lacks ip6tables filter FORWARD T9_NOV6 &&
+        has ip6tables filter FORWARD MIFI_V6DNS &&
+        has ip6tables mangle PREROUTING MIFI_PROXY &&
+        lacks ip6tables filter FORWARD MIFI_NOV6 &&
         routed -6
     else
-        has ip6tables filter FORWARD T9_NOV6 &&
-        lacks ip6tables filter FORWARD T9_V6DNS &&
-        lacks ip6tables mangle PREROUTING T9_PROXY &&
+        has ip6tables filter FORWARD MIFI_NOV6 &&
+        lacks ip6tables filter FORWARD MIFI_V6DNS &&
+        lacks ip6tables mangle PREROUTING MIFI_PROXY &&
         [ -z "$(table_rules -6)" ]
     fi
 }
@@ -529,7 +530,7 @@ glance() {
 # ---------- service ----------
 
 # Is this one of our processes? After a crash its number can go to another program.
-alive() { [ -n "$1" ] && { tr '\0' ' ' <"/proc/$1/cmdline" | grep -q qfort9; } 2>/dev/null; }
+alive() { [ -n "$1" ] && { tr '\0' ' ' <"/proc/$1/cmdline" | grep -q qformifi; } 2>/dev/null; }
 pid_of() { cat "$run/$1.pid" 2>/dev/null; }
 running() { alive "$(pid_of main)"; }
 
@@ -600,7 +601,7 @@ init6() {
 
 prepare6() {
     ip -6 addr show dev lo 2>/dev/null | grep -q 'inet6 ::1/' || return
-    (test_chain ip6tables mangle T9_PROXY) 2>/dev/null || return
+    (test_chain ip6tables mangle MIFI_PROXY) 2>/dev/null || return
     if gzip -dc "$base/probe6.gz" >"$run/probe6.new" &&
         chmod 700 "$run/probe6.new" && "$run/probe6.new" --self-test &&
         mv "$run/probe6.new" "$run/probe6"; then
@@ -768,9 +769,9 @@ launch() {
     forget main.pid sslocal.pid xray.pid
     : >"$run/log"
     if command -v setsid >/dev/null; then
-        setsid "$base/qfort9" main </dev/null >>"$run/log" 2>&1 &
+        setsid "$base/qformifi" main </dev/null >>"$run/log" 2>&1 &
     else
-        "$base/qfort9" main </dev/null >>"$run/log" 2>&1 &
+        "$base/qformifi" main </dev/null >>"$run/log" 2>&1 &
     fi
     [ "$1" != boot ] || return 0
     n=0
@@ -875,7 +876,7 @@ status() {
 # BusyBox ash can skip an EXIT trap on normal return from a subshell.
 # Clean up explicitly and keep a separate handler for interrupted checks.
 test_chain() {
-    scratch=T9_TEST_$$
+    scratch=MIFI_TEST_$$
     probe_tool=$1 probe_table=$2
     "$1" -t "$2" -N "$scratch" || return 1
     trap 'unchain "$probe_tool" "$probe_table" "$scratch"; exit 1' HUP INT TERM
@@ -927,11 +928,11 @@ check() {
     addr=$(lan_ip)
     [ -n "$addr" ] || die "no IPv4 address on $LAN"
     lan_dns "$addr" || die "no IPv4 DNS listener on $LAN port 53"
-    test_chain iptables mangle T9_PROXY || die "IPv4 TPROXY or addrtype unavailable"
-    test_chain iptables nat T9_DNS || die "IPv4 DNS REDIRECT unavailable"
-    test_chain ip6tables filter T9_V6DNS || die "IPv6 REJECT unavailable"
+    test_chain iptables mangle MIFI_PROXY || die "IPv4 TPROXY or addrtype unavailable"
+    test_chain iptables nat MIFI_DNS || die "IPv4 DNS REDIRECT unavailable"
+    test_chain ip6tables filter MIFI_V6DNS || die "IPv6 REJECT unavailable"
     if [ "$IPV6" = proxy ]; then
-        test_chain ip6tables mangle T9_PROXY || die "IPv6 TPROXY or addrtype unavailable"
+        test_chain ip6tables mangle MIFI_PROXY || die "IPv6 TPROXY or addrtype unavailable"
     fi
     bad=0
     mode=$1
@@ -961,7 +962,7 @@ check() {
 no_boot() {
     [ -e "$init" ] || return 0
     rm -f "$init" || die "cannot remove the startup script"
-    update-rc.d qfort9 remove >/dev/null 2>&1
+    update-rc.d qformifi remove >/dev/null 2>&1
 }
 
 install() {
@@ -977,21 +978,21 @@ install() {
     cat >$init <<EOF
 #!/bin/sh
 ### BEGIN INIT INFO
-# Provides: qfort9
+# Provides: qformifi
 # Required-Start:
 # Required-Stop:
 # Default-Start: 2 3 4 5
 # Default-Stop: 0 1 6
 ### END INIT INFO
 case "\$1" in
-    start) mkdir -p $run; $base/qfort9 boot </dev/null >>$run/boot.log 2>&1 & ;;
-    *) exec $base/qfort9 "\$1" ;;
+    start) mkdir -p $run; $base/qformifi boot </dev/null >>$run/boot.log 2>&1 & ;;
+    *) exec $base/qformifi "\$1" ;;
 esac
 # end
 EOF
     chmod 755 $init
     if [ ! -x $init ] || [ "$(tail -n 1 $init)" != '# end' ] ||
-       ! update-rc.d qfort9 defaults >/dev/null || ! ls /etc/rc*.d/S*qfort9 >/dev/null 2>&1; then
+       ! update-rc.d qformifi defaults >/dev/null || ! ls /etc/rc*.d/S*qformifi >/dev/null 2>&1; then
         no_boot
         say "ERROR: running now, but it could not be set to start at boot. Is / full? Check with: df -h /" >&2
         exit 3
@@ -1003,23 +1004,23 @@ uninstall() {
     no_boot
     stop
     forget sslocal sslocal.new sslocal.sum xray xray.new xray.sum probe6 probe6.new rules.acl dnsmasq.conf log boot.log lan \
-        iptables.T9_PROXY iptables.T9_DNS ip6tables.T9_PROXY ip6tables.T9_V6DNS ip6tables.T9_NOV6
+        iptables.MIFI_PROXY iptables.MIFI_DNS ip6tables.MIFI_PROXY ip6tables.MIFI_V6DNS ip6tables.MIFI_NOV6
     say "removed from startup. Your settings are still in $base."
 }
 
 purge() {
-    [ "$base" = /data/qfort9 ] && [ "$run" = /run/qfort9 ] || die "unexpected directories"
+    [ "$base" = /data/qformifi ] && [ "$run" = /run/qformifi ] || die "unexpected directories"
     [ ! -L "$base" ] && [ ! -L "$run" ] || die "unexpected symlink"
     printf 'Delete QforMiFi, settings and lists? Type DELETE to confirm: '
     read -r answer && [ "$answer" = DELETE ] || die "cancelled"
     lock
     uninstall
     [ ! -e "$init" ] || die "could not remove startup script"
-    rm -rf /data/qfort9 || die "could not delete /data/qfort9"
+    rm -rf /data/qformifi || die "could not delete /data/qformifi"
     forget settings
     unlock
     trap - EXIT
-    rmdir /run/qfort9 2>/dev/null || :
+    rmdir /run/qformifi 2>/dev/null || :
     say "deleted QforMiFi and its settings"
 }
 
@@ -1028,6 +1029,10 @@ purge() {
 mkdir -p "$run" || die "cannot create $run"
 case "$1" in
     start|stop|restart|check|probe|install|uninstall|boot) lock; "$1" ;;
+    panel)
+        lock
+        # shellcheck disable=SC1091
+        . "$base/panel.sh" ;;
     status|main|purge) "$1" ;;
     update) exec sh "$base/update.sh" --update ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;

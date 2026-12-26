@@ -8,7 +8,7 @@
 
 [ "$THROWAWAY" = yes ] && [ "$(id -u)" = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
 cd "$(dirname "$0")" || exit 1
-repo=$(cd .. && pwd) base=/data/qfort9 run=/run/qfort9
+repo=$(cd .. && pwd) base=/data/qformifi run=/run/qformifi
 tmp=$(mktemp -d) || exit 1
 SS=${SS:-$tmp/ss}
 
@@ -54,7 +54,7 @@ ip netns exec srv "$SS/ssserver" -s '[::]:8388' -k "$password" -m chacha20-ietf-
 ip netns exec t9 dnsmasq -k -C /dev/null --bind-interfaces --listen-address=192.168.0.1 --no-resolv --server=10.64.0.1 \
     --address=/mobile.hotspot/192.168.0.1 --address=/hotspot.webui/192.168.0.1 \
     --cache-size=0 --user=root -x "$tmp/dnsmasq.pid" &
-trap 'on_t9 $base/qfort9 stop >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null' EXIT
+trap 'on_t9 $base/qformifi stop >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null' EXIT
 
 # ---------- helpers ----------
 
@@ -65,29 +65,29 @@ dev() { ip netns exec dev python3 net.py "$@"; }
 # Run a command on the T9, where BusyBox is /bin/sh.
 shell='busybox mount --bind /usr/bin/busybox "$(readlink -f /bin/sh)" && exec "$@"'
 on_t9() { ip netns exec t9 unshare -m busybox ash -c "$shell" sh "$@"; }
-q() { on_t9 $base/qfort9 "$@"; }
+q() { on_t9 $base/qformifi "$@"; }
 pid() { cat "$run/$1.pid"; }
 state() { on_t9 sh -c 'for t in iptables ip6tables; do for b in mangle nat filter; do $t -t $b -S; done; done 2>/dev/null; ip rule; ip -6 rule'; }
 set_to() { sed -i "s|^$1=.*|$1='$2'|" $base/settings.conf; }
 looked_up() { grep "^$1" "$tmp/dns.log" | sort -u | cut -d' ' -f2 | tr '\n' ' ' | sed 's/ $//'; }
-starts_at_boot() { ls /etc/rc*.d/S*qfort9 2>/dev/null | wc -l; }
+starts_at_boot() { ls /etc/rc*.d/S*qformifi 2>/dev/null | wc -l; }
 # Wait until a command prints the wanted text, for up to SECONDS.
 soon() { for _ in $(seq "$3"); do got=$("${@:4}"); [ "$got" != "$2" ] || break; sleep 1; done; is "$1" "$got" "$2"; }
 
 # Use native executables and a shorter interval for periodic rechecks.
 mkdir -p /data "$tmp/web"; cp -R "$repo" "$tmp/pack"; pack=$tmp/pack; rm -rf "$pack/.git" "$pack/build"
-gzip -9c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"
+gzip -9c "$SS/sslocal" >"$pack/qformifi/sslocal.gz"
 cc -std=c99 -O2 -Wall -Wextra -Werror "$repo/tools/probe6.c" -o "$tmp/probe6" || exit 1
-gzip -9c "$tmp/probe6" >"$pack/qfort9/probe6.gz" || exit 1
-sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qfort9/qfort9"
-mount -t tmpfs -o size=8300k data /data       # the T9 has 8.1 MB
+gzip -9c "$tmp/probe6" >"$pack/qformifi/probe6.gz" || exit 1
+sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qformifi/qformifi"
+mount -t tmpfs -o size=8300k data /data || exit 1  # the T9 has 8.1 MB
 
 # Run the shipped ARM executable in user-mode emulation. Forward TCP and
 # UDP through the same isolated x86 server and compare the observed source.
 # The full transparent-proxy tests below use the native executable.
 if [ "${ARM_SMOKE:-}" = yes ]; then
     part 'bundled ARMv7 proxy on an emulated Cortex-A7'
-    gzip -dc "$repo/qfort9/sslocal.gz" >"$tmp/arm-client" || exit 1
+    gzip -dc "$repo/qformifi/sslocal.gz" >"$tmp/arm-client" || exit 1
     chmod 700 "$tmp/arm-client"
     qemu-arm -cpu cortex-a7 "$tmp/arm-client" --version || exit 1
     for pair in tcp:80 udp:443; do
@@ -110,7 +110,7 @@ fi
 # Simulate the installed Shadowsocks profile. Both client archives cannot
 # coexist on the T9 partition, even temporarily.
 mkdir $base || exit 1
-for f in "$pack"/qfort9/*; do
+for f in "$pack"/qformifi/*; do
     case ${f##*/} in xray.gz|LICENSE.Xray|LICENSES.xray.gz) continue ;; esac
     cp "$f" "$base/" || exit 1
 done
@@ -120,7 +120,7 @@ is 'needs a server' "$(q start 2>&1 | grep -c 'fill in SERVER')" 1
 set_to SERVER $srv; sed -i "s|^PASSWORD=.*|PASSWORD='$(printf %s "$password" | sed 's/[\\&|]/\\&/g')'|" $base/settings.conf
 echo px.direct.test >$base/proxy.txt; printf 'direct.test\n203.0.113.99\r\n' >>$base/direct.txt
 set_to DEFAULT proxy
-is 'version' "$(q version)" "$(sed -n 's/^version=//p' "$base/qfort9")"
+is 'version' "$(q version)" "$(sed -n 's/^version=//p' "$base/qformifi")"
 on_t9 ip rule add fwmark 0x5 priority 95 table 233
 q check >/dev/null; is 'refuse a reserved table' $? 1
 q stop >/dev/null
@@ -147,7 +147,7 @@ for protocol in tcp udp; do
 done
 old=$(pid sslocal)
 kill -STOP "$(pid main)"
-on_t9 ip6tables -t mangle -D PREROUTING -i bridge0 -j T9_PROXY
+on_t9 ip6tables -t mangle -D PREROUTING -i bridge0 -j MIFI_PROXY
 is 'removed the IPv6 TPROXY hook' $? 0
 is 'missing IPv6 TPROXY cannot leak TCP' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
 is 'missing IPv6 TPROXY cannot leak UDP' "$(dev udp 2001:db8:3::81)" 'failed ConnectionRefusedError'
@@ -191,7 +191,7 @@ ip netns exec srv ip6tables -D OUTPUT -p tcp --dport 53 -j DROP || exit 1
 soon 'stop closes the temporary tunnel' '' 5 probe_running
 is 'stop leaves no probe process' "$(pgrep -fc "^$run/probe6 ")" 0
 is 'stop clears probe files' "$(find "$run" -name 'probe6.pid' -o -name 'probe6.json' -o -name 'ipv6.state')" ''
-is 'stop clears automatic rules and routing' "$(state | grep -cE 'T9_|233')" 0
+is 'stop clears automatic rules and routing' "$(state | grep -cE 'MIFI_|233')" 0
 
 for mode in block proxy; do
     part "everything through the server, IPv6: $mode"
@@ -235,37 +235,37 @@ is 'UDP' "$(dev udp 203.0.113.81)" $srv; is 'DNS' "$(dev dns other.test A)" 203.
 
 part 'single rules go missing'
 cut_rule() { on_t9 sh -c 'n=$($0 -t $1 -S $2 | grep "^-A" | grep -n -m1 -e "$3" | cut -d: -f1); [ -n "$n" ] && $0 -t $1 -D $2 $n' "$@" || is "there is a rule '$4' to remove" no yes; }
-rules() { state | grep -c '^-A T9_'; }
+rules() { state | grep -c '^-A MIFI_'; }
 all=$(rules)
 while read -r tool table chain text; do
     cut_rule $tool $table $chain "$text" </dev/null
     soon "$tool $chain $text" "$all" 12 rules </dev/null
 done <<EOF
-iptables mangle T9_PROXY -p tcp .*TPROXY
-iptables mangle T9_PROXY 192.168.0.0/16
-iptables nat T9_DNS -p tcp
-ip6tables mangle T9_PROXY -p tcp .*TPROXY
-ip6tables filter T9_V6DNS -p tcp
+iptables mangle MIFI_PROXY -p tcp .*TPROXY
+iptables mangle MIFI_PROXY 192.168.0.0/16
+iptables nat MIFI_DNS -p tcp
+ip6tables mangle MIFI_PROXY -p tcp .*TPROXY
+ip6tables filter MIFI_V6DNS -p tcp
 EOF
 
 part 'rules are replaced by wrong ones, as many as before'
-contents() { state | grep '^-A T9_'; }
+contents() { state | grep '^-A MIFI_'; }
 good=$(contents)
 while read -r change; do
     on_t9 sh -c "$change" </dev/null || is "$change" failed worked
     soon "$change" "$good" 12 contents </dev/null
 done <<EOF
-iptables -t nat -R T9_DNS 1 -p udp --dport 53 -j REDIRECT --to-ports 60053
-iptables -t nat -R T9_DNS 1 -p tcp --dport 53 -j REDIRECT --to-ports 53
-iptables -t mangle -D T9_PROXY 1; iptables -t mangle -A T9_PROXY -m addrtype --dst-type LOCAL -j RETURN
-ip6tables -t mangle -R T9_PROXY 1 -p tcp -j RETURN
-ip6tables -R T9_V6DNS 1 -p tcp --dport 53 -j ACCEPT
+iptables -t nat -R MIFI_DNS 1 -p udp --dport 53 -j REDIRECT --to-ports 60053
+iptables -t nat -R MIFI_DNS 1 -p tcp --dport 53 -j REDIRECT --to-ports 53
+iptables -t mangle -D MIFI_PROXY 1; iptables -t mangle -A MIFI_PROXY -m addrtype --dst-type LOCAL -j RETURN
+ip6tables -t mangle -R MIFI_PROXY 1 -p tcp -j RETURN
+ip6tables -R MIFI_V6DNS 1 -p tcp --dport 53 -j ACCEPT
 EOF
 sleep 8; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves them alone' "$(grep -c 'rules set' $run/log)" "$n"
 # The counters of a chain start again when it is emptied.
-used() { on_t9 iptables -t mangle -L T9_PROXY 1 -v -x -n | awk '{print ($1 > 0) ? "kept" : "emptied"}'; }
+used() { on_t9 iptables -t mangle -L MIFI_PROXY 1 -v -x -n | awk '{print ($1 > 0) ? "kept" : "emptied"}'; }
 dev udp 192.168.0.1 >/dev/null; is 'traffic is counted' "$(used)" kept
-on_t9 iptables -t nat -D T9_DNS 1; soon 'a broken chain is repaired' "$good" 12 contents; is 'and the good ones are not touched' "$(used)" kept
+on_t9 iptables -t nat -D MIFI_DNS 1; soon 'a broken chain is repaired' "$good" 12 contents; is 'and the good ones are not touched' "$(used)" kept
 is 'TCP' "$(dev tcp 203.0.113.81)" $srv; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
 
 part 'the policy routing is wrong'
@@ -289,21 +289,21 @@ EOF
 is 'TCP' "$(dev tcp 203.0.113.81)" $srv; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
 
 part 'IPv6 from proxy to block, and back'
-ours6() { on_t9 sh -c 'ip6tables -t mangle -S; ip6tables -S; ip -6 rule | sed "s/.*233.*/rule 233/"; grep -E "^0{32} 00 .* [89a-f][0-9a-f]{7} +lo$" /proc/net/ipv6_route | sed "s/.*/route 233/"' | grep -E 'T9_|233' | sort; }
+ours6() { on_t9 sh -c 'ip6tables -t mangle -S; ip6tables -S; ip -6 rule | sed "s/.*233.*/rule 233/"; grep -E "^0{32} 00 .* [89a-f][0-9a-f]{7} +lo$" /proc/net/ipv6_route | sed "s/.*/route 233/"' | grep -E 'MIFI_|233' | sort; }
 proxy6=$(ours6)
 set_to IPV6 block; q restart; block6=$(ours6)
-is 'no proxy rules, no route' "$(echo "$block6" | grep -cE 'T9_PROXY|FORWARD.*T9_V6DNS|233')" 0
+is 'no proxy rules, no route' "$(echo "$block6" | grep -cE 'MIFI_PROXY|FORWARD.*MIFI_V6DNS|233')" 0
 is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
-on_t9 sh -c 'ip6tables -t mangle -N T9_PROXY; ip6tables -t mangle -A PREROUTING -i bridge0 -j T9_PROXY; ip6tables -A FORWARD -i bridge0 -j T9_V6DNS; ip -6 rule add fwmark 0x1000000 priority 100 table 233'
+on_t9 sh -c 'ip6tables -t mangle -N MIFI_PROXY; ip6tables -t mangle -A PREROUTING -i bridge0 -j MIFI_PROXY; ip6tables -A FORWARD -i bridge0 -j MIFI_V6DNS; ip -6 rule add fwmark 0x1000000 priority 100 table 233'
 soon 'old rules are noticed and removed' "$block6" 12 ours6
 set_to IPV6 proxy; q restart
 is 'same rules as before' "$(ours6)" "$proxy6"
-on_t9 sh -c 'ip6tables -N T9_NOV6; ip6tables -A T9_NOV6 -j REJECT; ip6tables -A FORWARD -i bridge0 -j T9_NOV6'
+on_t9 sh -c 'ip6tables -N MIFI_NOV6; ip6tables -A MIFI_NOV6 -j REJECT; ip6tables -A FORWARD -i bridge0 -j MIFI_NOV6'
 soon 'old rules are noticed and removed' "$proxy6" 12 ours6
 is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" $srv6
 
 part 'everything direct except Spotify'
-set_to DEFAULT direct; cat "$pack/qfort9/proxy.txt" >>$base/proxy.txt; q restart; : >"$tmp/dns.log"
+set_to DEFAULT direct; cat "$pack/qformifi/proxy.txt" >>$base/proxy.txt; q restart; : >"$tmp/dns.log"
 is 'DNS, Spotify' "$(dev dns api.spotify.com A)" 203.0.113.83; dev dns open.spotify.com AAAA >/dev/null; dev dns notspotify.com A >/dev/null
 is 'DNS, other name' "$(dev dns other.test A)" 203.0.113.81
 is 'DNS, admin page' "$(dev dns mobile.hotspot A)" 192.168.0.1
@@ -325,8 +325,8 @@ q stop; is 'and it is not stopped' "$(kill -0 $other && echo alive)" alive; kill
 part 'stop'
 q stop; q stop; sleep 1
 is 'TCP' "$(dev tcp 203.0.113.81)" $t9; is 'DNS' "$(dev dns other.test A)" 203.0.113.81; is 'TCP over IPv6' "$(dev tcp 2001:db8:3::81)" 2001:db8:a::50
-is 'no rules left' "$(state | grep -cE 'T9_|233')" 0
-is 'no programs left' "$(pgrep -f "$run|qfort9 main" | wc -l)" 0
+is 'no rules left' "$(state | grep -cE 'MIFI_|233')" 0
+is 'no programs left' "$(pgrep -f "$run|qformifi main" | wc -l)" 0
 
 # ---------- install, start at boot, uninstall ----------
 
@@ -334,13 +334,13 @@ part 'install that fails'
 set_to SERVER $srv; cp $base/sslocal.gz "$tmp/good.gz"
 printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\necho broken >&2; exit 1\n' | gzip >$base/sslocal.gz
 q install >/dev/null 2>&1; is 'reports it' $? 1
-is 'goes direct' "$(dev tcp 203.0.113.81)" $t9; is 'no rules left' "$(state | grep -cE 'T9_|233')" 0; is 'does not start at boot' "$(starts_at_boot)" 0
+is 'goes direct' "$(dev tcp 203.0.113.81)" $t9; is 'no rules left' "$(state | grep -cE 'MIFI_|233')" 0; is 'does not start at boot' "$(starts_at_boot)" 0
 part 'install'
 cp "$tmp/good.gz" $base/sslocal.gz; q install; is 'works' "$?$(dev tcp 203.0.113.81)" 0$srv; is 'starts at boot' "$(starts_at_boot)" 4
 q install >/dev/null; is 'works twice' "$?$(dev tcp 203.0.113.81)" 0$srv
 part 'commands at the same time'
 q stop; q start >/dev/null & a=$!; q start >/dev/null & wait $a $!
-mains() { n=0; for p in $(pgrep -f 'qfort9 main'); do pgrep -f 'qfort9 main' | grep -qx "$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)" || n=$((n+1)); done; echo $n; }
+mains() { n=0; for p in $(pgrep -f 'qformifi main'); do pgrep -f 'qformifi main' | grep -qx "$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)" || n=$((n+1)); done; echo $n; }
 soon 'one copy runs' 1 25 mains
 part 'nothing goes direct during a restart'
 (while :; do dev tcp 203.0.113.81; sleep 0.2; done) >"$tmp/seen" & loop=$!
@@ -348,21 +348,21 @@ q restart; kill $loop; is 'never' "$(grep -c "$t9" "$tmp/seen")" 0
 part 'the firmware puts its own rules first'
 on_t9 sh -c 'iptables -t mangle -I PREROUTING -p tcp -j ACCEPT; iptables -t nat -I PREROUTING -p udp -j ACCEPT; ip6tables -t mangle -I PREROUTING -p tcp -j ACCEPT'
 soon 'TCP' $srv 12 dev tcp 203.0.113.81; soon 'TCP over IPv6' $srv6 5 dev tcp 2001:db8:3::81; is 'DNS' "$(dev dns other.test A)" 203.0.113.81
-is 'one copy of the rule' "$(state | grep -c 'PREROUTING.*T9_DNS')" 1
+is 'one copy of the rule' "$(state | grep -c 'PREROUTING.*MIFI_DNS')" 1
 sleep 8; n=$(grep -c 'rules set' $run/log); sleep 11; is 'then leaves it alone' "$(grep -c 'rules set' $run/log)" "$n"
 part 'the main loop is killed'
 old=$(pid sslocal); kill -9 "$(pid main)"; q start; is 'the old sslocal is gone' "$(kill -0 "$old" 2>/dev/null || echo gone)" gone; is 'TCP' "$(dev tcp 203.0.113.81)" $srv
 part 'reboot'
-pkill -9 -f 'qfort9 main'; pkill -9 sslocal; pkill -9 -f dnsmasq.conf
+pkill -9 -f 'qformifi main'; pkill -9 sslocal; pkill -9 -f dnsmasq.conf
 on_t9 sh -c 'iptables -t mangle -F; iptables -t nat -F PREROUTING; iptables -t mangle -X; iptables -t nat -X; ip6tables -F; ip6tables -X; ip6tables -t mangle -F; ip6tables -t mangle -X
     ip rule del table 233; ip -6 rule del table 233; ip route flush table 233; ip -6 route flush table 233; ip link set bridge0 down; ip addr flush dev bridge0'
 mv $run "$tmp/before-reboot"
-SECONDS=0; on_t9 /etc/init.d/qfort9 start; is 'does not hold up the startup' "$([ $SECONDS -le 2 ] && echo yes)" yes
+SECONDS=0; on_t9 /etc/init.d/qformifi start; is 'does not hold up the startup' "$([ $SECONDS -le 2 ] && echo yes)" yes
 sleep 3; ip -n t9 link set bridge0 up; address t9 bridge0 192.168.0.1/24 2001:db8:a::1/64
 soon 'TCP' $srv 20 dev tcp 203.0.113.81; is 'DNS' "$(dev dns other.test A)" 203.0.113.81
 part 'uninstall'
-q uninstall; is 'TCP' "$(dev tcp 203.0.113.81)" $t9; is 'no rules left' "$(state | grep -cE 'T9_|233')" 0
-is 'does not start at boot' "$(ls /etc/init.d/qfort9 /etc/rc*.d/*qfort9 2>/dev/null | wc -l)" 0
+q uninstall; is 'TCP' "$(dev tcp 203.0.113.81)" $t9; is 'no rules left' "$(state | grep -cE 'MIFI_|233')" 0
+is 'does not start at boot' "$(ls /etc/init.d/qformifi /etc/rc*.d/*qformifi 2>/dev/null | wc -l)" 0
 rm -rf $base
 
 # ---------- the one-step installer ----------
@@ -371,8 +371,8 @@ rm -rf $base
 # namespaces. Keep the inode when changing models so the bind mount follows it.
 test_board() { printf 'Hardware : %s\n' "$1" >"$tmp/cpuinfo"; }
 test_board R717
-printf '#!/usr/bin/busybox ash\nexec busybox ash "$@"\n' >/opt/t9sh; chmod +x /opt/t9sh; echo /opt/t9sh >>/etc/shells
-usermod -s /opt/t9sh root; echo root:frk | chpasswd
+printf '#!/usr/bin/busybox ash\nexec busybox ash "$@"\n' >/opt/mifish; chmod +x /opt/mifish; echo /opt/mifish >>/etc/shells
+usermod -s /opt/mifish root; echo root:ci-guest-123 | chpasswd
 dropbearkey -t rsa -f "$tmp/host_key" >/dev/null 2>&1
 on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo || exit 1; shift; exec "$@"' sh "$tmp/cpuinfo" \
     "${DROPBEAR:-dropbear}" -F -E -r "$tmp/host_key" -p 192.168.0.1:22 2>"$tmp/ssh.log" &
@@ -385,7 +385,7 @@ pack_web() {
 pack_web; sed 's|^url=.*|url=http://203.0.113.90:8000|' "$pack/install.sh" >"$tmp/web/install.sh"
 (cd "$tmp/web" && exec ip netns exec net python3 -m http.server 8000 >/dev/null 2>&1) &
 link="ss://$(printf %s "chacha20-ietf-poly1305:$password" | base64 -w0 | tr '+/' '-_' | tr -d =)@$srv:8388#my%20node"
-from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$pack/install.sh" "${@:3}"; }
+from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-ci-guest-123}" sh "$pack/install.sh" "${@:3}"; }
 # On the T9 itself, with the download and without a terminal
 from_t9() { ip netns exec t9 setsid unshare -m busybox ash -c "busybox mount --bind $tmp/cpuinfo /proc/cpuinfo && $shell" sh sh -c 'wget -qO- http://203.0.113.90:8000/install.sh | sh -s -- "$@"' sh "$@" </dev/null; }
 spotify() { dev dns api.spotify.com A >/dev/null; dev tcp 203.0.113.83; }     # a new lookup, as after a restart
@@ -398,7 +398,7 @@ auto_installed() {
     is "$1 proxied IPv6 UDP" "$(dev udp 2001:db8:3::83)" "$srv6"
     is "$1 direct IPv6" "$(dev tcp 2001:db8:3::81)" "$t96"
 }
-leftovers() { is 'no files left' "$(ls -d /run/qfort9.* /tmp/qfort9.* $base/.stage.* /run/mifi.* 2>/dev/null | wc -l)" 0; }
+leftovers() { is 'no files left' "$(ls -d /run/qformifi.* /tmp/qformifi.* $base/.stage.* /run/mifi.* 2>/dev/null | wc -l)" 0; }
 same() { is 'nothing in /data changed' "$(diff -r "$tmp/kept" $base && echo same)" same; }
 sleep 1
 
@@ -420,7 +420,7 @@ ip -n t9 link add br-lan type bridge && ip -n t9 link set br-lan up &&
     address t9 br-lan 192.168.8.1/24 || exit 1
 from_t9 --local --check >/dev/null 2>&1; is 'ambiguous LAN without SSH' $? 1
 before=$(state)
-from_computer '' frk --check >"$tmp/report"; is 'SSH preflight without a server link' $? 0
+from_computer '' ci-guest-123 --check >"$tmp/report"; is 'SSH preflight without a server link' $? 0
 is 'reports the preflight result' "$(grep -c 'preflight passed' "$tmp/report")" 1
 is 'preflight leaves firewall and routing alone' "$(state)" "$before"
 ip -n t9 link del br-lan || exit 1
@@ -431,7 +431,7 @@ from_t9 "$link" >"$tmp/report" 2>&1; is 'reports low capacity' "$(grep -c '5 MiB
 is 'no new directory or password on disk' "$(test ! -e "$base" && echo yes)" yes
 rm /data/filler
 part 'install from a computer, with the command in the README'
-ip netns exec dev python3 net.py answer "$link" frk bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
+ip netns exec dev python3 net.py answer "$link" ci-guest-123 bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
 works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
 is 'identified T9 over SSH' "$(cat "$base/model")" t9
 auto_installed t9
@@ -440,90 +440,91 @@ old=$(pid main)
 from_t9 --local --check >"$tmp/report"; is 'preflight on a running hotspot' $? 0
 is 'no proxy secret in report' "$(grep -Fc -e "$password" -e "$link" "$tmp/report")" 0
 is 'preflight leaves the service running' "$(pid main)" "$old"
+part 'computer-side manager with an authenticated SSH connection'
+TEST_NODE="$link" ip netns exec dev python3 net.py answer '' ci-guest-123 python3 "$pack/tests/ssh-manager.py"
+is 'status, invalid edits, save, conflict, stop and switch' $? 0
+works; leftovers
 part 'update'
-# A v1.0 installation had no probe, saved model or boot preference.
 set_to IPV6 block
-rm -f "$base/qformifi" "$base/model" "$base/boot" "$base/device.sh" "$base/probe6.gz"
 echo keep >"$base/notes.new"
 test_board 'Qualcomm Technologies, Inc MDM9207'
 : >$base/direct.txt
 set_to DNS 1.1.1.1; echo 203.0.113.82 >>$base/proxy.txt; echo '# my note' >>$base/settings.conf; cp $base/settings.conf $base/proxy.txt "$tmp/"
-gzip -1c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"; pack_web; old=$(pid sslocal)
+gzip -1c "$SS/sslocal" >"$pack/qformifi/sslocal.gz"; pack_web; old=$(pid sslocal)
 from_computer '' >/dev/null; is 'reports success' $? 0
 test_board R717
 is 'preserves unrelated user files' "$(cat "$base/notes.new")" keep
 rm -f "$base/notes.new"
-is 'migrated a legacy T9 layout' "$(cat "$base/model") $(starts_at_boot)" 't9 4'
+is 'keeps the model and boot setting' "$(cat "$base/model") $(starts_at_boot)" 't9 4'
 is 'update keeps the old block setting' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
-is 'new and legacy commands agree' "$(on_t9 "$base/qformifi" version)" "$(q version)"
+is 'version matches the package' "$(sh "$pack/qformifi/qformifi" version)" "$(q version)"
 is 'keeps an empty list' "$(wc -c <$base/direct.txt)" 0
 is 'keeps the settings and lists' "$(cmp $base/settings.conf "$tmp/settings.conf" && cmp $base/proxy.txt "$tmp/proxy.txt" && echo same)" same
-is 'has the new program' "$(cmp $base/sslocal.gz "$pack/qfort9/sslocal.gz" && [ "$old" != "$(pid sslocal)" ] && echo yes)" yes; works; leftovers
+is 'has the new program' "$(cmp $base/sslocal.gz "$pack/qformifi/sslocal.gz" && [ "$old" != "$(pid sslocal)" ] && echo yes)" yes; works; leftovers
 cp -R $base "$tmp/kept"
 
 part 'update cut off half way'
 sed '/^main "\$@"/d' "$pack/install.sh" >"$tmp/functions"; . "$tmp/functions"; setup >"$pack/setup"
-printf '\n\n\ninstall\n' >"$pack/qfort9/request"
-(cd "$pack" && tar -cf - qfort9 setup) >"$tmp/full.tar"
-rm -f "$pack/qfort9/request" "$pack/setup"
+printf '\n\n\ninstall\n' >"$pack/qformifi/request"
+(cd "$pack" && tar -cf - qformifi setup) >"$tmp/full.tar"
+rm -f "$pack/qformifi/request" "$pack/setup"
 for size in 3000000 $(($(tar -tvf "$tmp/full.tar" | awk '{n += 512 + int(($3 + 511) / 512) * 512} /sslocal.gz/ {exit} END {print n}')))  $(($(wc -c <"$tmp/full.tar") - 12288)); do
     head -c "$size" "$tmp/full.tar" | on_t9 sh -c "$unpack" >/dev/null 2>&1; is "after $size bytes" "$([ $? != 0 ] && echo failed)" failed
 done
 same; works; leftovers
 
 part 'updates that fail put the previous version back'
-printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\necho broken >&2; exit 1\n' | gzip >"$pack/qfort9/sslocal.gz"; pack_web
+printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\necho broken >&2; exit 1\n' | gzip >"$pack/qformifi/sslocal.gz"; pack_web
 from_computer ''; is 'new version does not start' $? 1
 same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
-echo 'not an ARM program' | gzip >"$pack/qfort9/sslocal.gz"; pack_web; old=$(pid sslocal)
+echo 'not an ARM program' | gzip >"$pack/qformifi/sslocal.gz"; pack_web; old=$(pid sslocal)
 from_t9 "$link"; is 'new version does not run on this T9' $? 1
 same; is 'the old one was never stopped' "$(pid sslocal)" "$old"
 kill -9 "$old"; soon 'and can still restart after a crash' $srv 15 spotify; works; leftovers; old=$(pid sslocal)
-cp "$tmp/kept/sslocal.gz" "$pack/qfort9/"; pack_web; echo 'bad entry!' >>$base/proxy.txt; cp $base/proxy.txt "$tmp/kept/"
+cp "$tmp/kept/sslocal.gz" "$pack/qformifi/"; pack_web; echo 'bad entry!' >>$base/proxy.txt; cp $base/proxy.txt "$tmp/kept/"
 from_t9 "$link"; is 'list with a typo' $? 1
 same; is 'the old one was never stopped' "$(pid sslocal)" "$old"; leftovers; sed -i '$d' $base/proxy.txt "$tmp/kept/proxy.txt"
-{ cat "$SS/sslocal"; head -c 900000 /dev/urandom; } | gzip -9 >"$pack/qfort9/sslocal.gz"; pack_web
+{ cat "$SS/sslocal"; head -c 900000 /dev/urandom; } | gzip -9 >"$pack/qformifi/sslocal.gz"; pack_web
 head -c $((8300 * 1024 - $(du -sb $base | cut -f1) - 400000)) /dev/zero >/data/other
 old=$(pid main); from_t9; is '/data is full' $? 1
 is 'the old one was never stopped' "$(pid main)" "$old"
 kill -9 "$(pid sslocal)"; soon 'and can still restart after a crash' $srv 15 spotify; is 'with its own program' "$(gzip -dc $base/sslocal.gz | cmp - $run/sslocal && echo yes)" yes; same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4; rm /data/other
 
-printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qfort9/sslocal.gz"; pack_web
+printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qformifi/sslocal.gz"; pack_web
 mkdir $base/backup "$tmp/kept/backup"; q uninstall >/dev/null; q start >/dev/null
 from_t9 >/dev/null 2>&1; is 'running but not set to start at boot, with a subfolder' $? 1
-same; works; is 'still not set to start at boot' "$(ls /etc/init.d/qfort9 /etc/rc*.d/*qfort9 2>/dev/null | wc -l)" 0; rmdir $base/backup "$tmp/kept/backup"
+same; works; is 'still not set to start at boot' "$(ls /etc/init.d/qformifi /etc/rc*.d/*qformifi 2>/dev/null | wc -l)" 0; rmdir $base/backup "$tmp/kept/backup"
 q stop >/dev/null; from_t9 >/dev/null 2>&1; is 'neither running nor set to start at boot' $? 1
-stopped() { is 'still stopped' "$(q status | head -n 1) $(dev tcp 203.0.113.83)" "service:  stopped $t9"; is 'no rules left' "$(state | grep -cE 'T9_|233')" 0; }
-same; stopped; is 'still not set to start at boot' "$(ls /etc/init.d/qfort9 /etc/rc*.d/*qfort9 2>/dev/null | wc -l)" 0
+stopped() { is 'still stopped' "$(q status | head -n 1) $(dev tcp 203.0.113.83)" "service:  stopped $t9"; is 'no rules left' "$(state | grep -cE 'MIFI_|233')" 0; }
+same; stopped; is 'still not set to start at boot' "$(ls /etc/init.d/qformifi /etc/rc*.d/*qformifi 2>/dev/null | wc -l)" 0
 q install >/dev/null; q stop >/dev/null; from_t9 >/dev/null 2>&1; is 'set to start at boot but stopped' $? 1
-same; stopped; is 'still starts at boot' "$(starts_at_boot) $(stat -c %a /etc/init.d/qfort9)" '4 755'
-interrupt() { p=$(pgrep -o -f 'qfort9[.][A-Za-z0-9]*/setup') && kill -HUP -- "-$(ps -o pgid= -p "$p" | tr -d ' ')"; }
-cp "$tmp/good.gz" "$pack/qfort9/sslocal.gz"; pack_web
-from_t9 "${link/$srv/[$srv6]}" >/dev/null 2>&1 & for _ in $(seq 9999); do pgrep -f 'qfort9 main' >/dev/null && break; done; interrupt; is 'stopped, and interrupted as the new version starts' $? 0
-soon 'the installer ends' 0 60 pgrep -c -f 'qfort9[.][A-Za-z0-9]*/setup'
-same; stopped; is 'no programs left' "$(pgrep -f "$run/|qfort9 main" | wc -l)" 0
-printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qfort9/sslocal.gz"; pack_web
+same; stopped; is 'still starts at boot' "$(starts_at_boot) $(stat -c %a /etc/init.d/qformifi)" '4 755'
+interrupt() { p=$(pgrep -o -f 'qformifi[.][A-Za-z0-9]*/setup') && kill -HUP -- "-$(ps -o pgid= -p "$p" | tr -d ' ')"; }
+cp "$tmp/good.gz" "$pack/qformifi/sslocal.gz"; pack_web
+from_t9 "${link/$srv/[$srv6]}" >/dev/null 2>&1 & for _ in $(seq 9999); do pgrep -f 'qformifi main' >/dev/null && break; done; interrupt; is 'stopped, and interrupted as the new version starts' $? 0
+soon 'the installer ends' 0 60 pgrep -c -f 'qformifi[.][A-Za-z0-9]*/setup'
+same; stopped; is 'no programs left' "$(pgrep -f "$run/|qformifi main" | wc -l)" 0
+printf '#!/bin/busybox ash\n[ "$1" = --version ] && exit 0\nexit 1\n' | gzip >"$pack/qformifi/sslocal.gz"; pack_web
 q start >/dev/null; from_t9 >/dev/null 2>&1 &
-replaced() { cmp -s $base/sslocal.gz "$pack/qfort9/sslocal.gz" && echo yes; }; soon 'the files are replaced' yes 60 replaced
+replaced() { cmp -s $base/sslocal.gz "$pack/qformifi/sslocal.gz" && echo yes; }; soon 'the files are replaced' yes 60 replaced
 sleep 3; interrupt; sleep 4; interrupt; is 'interrupted twice' $? 0
-soon 'the installer ends' 0 60 pgrep -c -f 'qfort9[.][A-Za-z0-9]*/setup'
+soon 'the installer ends' 0 60 pgrep -c -f 'qformifi[.][A-Za-z0-9]*/setup'
 same; works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
 
 part 'update that works but cannot start at boot'
-cp "$tmp/good.gz" "$pack/qfort9/sslocal.gz"; pack_web
-mount --bind /usr/bin/false /usr/sbin/update-rc.d; from_t9 "${link/$srv/[$srv6]}"; is 'reports it' $? 1; umount /usr/sbin/update-rc.d
+cp "$tmp/good.gz" "$pack/qformifi/sslocal.gz"; pack_web
+mount --bind /usr/bin/false /usr/sbin/update-rc.d; from_t9 "${link/$srv/[$srv6]}"; is 'reports startup registration failure' $? 3; umount /usr/sbin/update-rc.d
 is 'keeps the new settings' "$(sed -n "s/^SERVER=//p" $base/settings.conf)" "'$srv6'"; works; leftovers
 from_t9 "$link" >/dev/null; is 'fixed by the next one' "$?$(starts_at_boot)" 04
 
 part 'install on the T9 itself, over damaged settings'
-cp "$tmp/good.gz" "$pack/qfort9/sslocal.gz"; pack_web
+cp "$tmp/good.gz" "$pack/qformifi/sslocal.gz"; pack_web
 sed -i '/^METHOD=/d' $base/settings.conf; from_t9 "$link"; is 'a setting is missing' "$?$(grep -c '^METHOD=' $base/settings.conf)" 01; works
 : >$base/settings.conf; from_t9 "$link"; is 'settings are empty' "$?$(grep -c '^[A-Z0-9]*=' $base/settings.conf)" 08; works; leftovers
-mkdir /data/t9proxy; from_t9; is 'an older t9proxy is in the way' $? 1; rmdir /data/t9proxy
 
 part 'on-device update and purge'
 sed -i 's|https://github.com/PVQQ/QforMiFi/releases/latest/download|http://203.0.113.90:8000|' "$base/update.sh"
-on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo; /data/qfort9/qfort9 update' sh "$tmp/cpuinfo"
+on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo; /data/qformifi/qformifi update' sh "$tmp/cpuinfo"
 is 'update from the stable release' $? 0
 works
 echo cancel | q purge >/dev/null; is 'purge requires confirmation' $? 1
@@ -579,7 +580,7 @@ for profile in t10 a10 linkzone2 tmohs1 turbo2; do
         works
     fi
     echo DELETE | on_t9 "$base/qformifi" purge >/dev/null; is "$profile purged" $? 0
-    is 'no rules left' "$(state | grep -cE 'T9_|233')" 0
+    is 'no rules left' "$(state | grep -cE 'MIFI_|233')" 0
     is 'back to direct' "$(dev tcp 203.0.113.83)" "$t9"
     leftovers
 done

@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          version=$(sh qfort9/qfort9 version)
+          version=$(sh qformifi/qformifi version)
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$GITHUB_REF" == refs/tags/"$version" || "$GITHUB_REF" == refs/heads/main ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
@@ -60,14 +60,13 @@ jobs:
         run: |
           (cd build/release && sha256sum -c SHA256SUMS)
           cmp install.sh build/release/install.sh
-          cmp build/release/QforMiFi.tar.gz build/release/QforT9.tar.gz
-          version=$(sh qfort9/qfort9 version)
-          tar -xOf build/release/QforMiFi.tar.gz "QforMiFi-$version/qfort9/qfort9" | cmp qfort9/qfort9 -
+          version=$(sh qformifi/qformifi version)
+          tar -xOf build/release/QforMiFi.tar.gz "QforMiFi-$version/qformifi/qformifi" | cmp qformifi/qformifi -
       - name: Publish the tested commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sh qfort9/qfort9 version)
+          version=$(sh qformifi/qformifi version)
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$version" build/release/{QforMiFi.tar.gz,QforT9.tar.gz,SHA256SUMS,install.sh} \
+          gh release create "$version" build/release/{QforMiFi.tar.gz,SHA256SUMS,install.sh} \
             --target "$GITHUB_SHA" --title "QforMiFi $version" --notes-file RELEASE.md --latest

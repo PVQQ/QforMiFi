@@ -2,17 +2,24 @@
 # QforMiFi installer for a computer on hotspot Wi-Fi or a local root shell.
 # MIFI_MODEL, MIFI_HOST, MIFI_LAN and MIFI_BOOT are optional overrides.
 # sh install.sh [--local] [--check] [--stdin | 'ss://...' | 'vless://...']
+# sh install.sh [--local] --wizard
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;
     *) gateway=192.168.0.1 ;;
 esac
-host=${MIFI_HOST:-${T9_HOST:-$gateway}}
+host=${MIFI_HOST:-$gateway}
 
 say() { echo "QforMiFi: $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
+
+# The setup script reports two distinct states that need operator attention.
+# Preserve both through local installs, SSH and the nested --update installer.
+install_error() {
+    case "$1" in 3|8) exit "$1" ;; *) die "$2" ;; esac
+}
 
 # Only emit settings after validating the complete link. Errors must not echo
 # the link, password, or a partially decoded set of credentials.
@@ -178,12 +185,8 @@ set -e
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
-base=/data/qfort9 init=/etc/init.d/qfort9 pid=/run/qfort9/main.pid
-if [ -d /data/t9proxy ]; then
-    echo "Remove the older t9proxy first: /data/t9proxy/t9proxy uninstall; rm -r /data/t9proxy"
-    exit 1
-fi
-cd "$(dirname "$0")/qfort9"
+base=/data/qformifi init=/etc/init.d/qformifi pid=/run/qformifi/main.pid
+cd "$(dirname "$0")/qformifi"
 log=${PWD%/*}/log old=${PWD%/*}/old
 
 # The request is data, never a shell script. Recheck everything on target.
@@ -195,10 +198,14 @@ log=${PWD%/*}/log old=${PWD%/*}/old
     read -r action
 } <request
 rm request
-mkdir /run/qfort9.install 2>/dev/null || reject "Another installer is active. If it was interrupted, reboot and retry."
-trap 'rmdir /run/qfort9.install' EXIT
+mkdir /run/qformifi.install 2>/dev/null || reject "Another installer is active. If it was interrupted, reboot and retry."
+trap 'rmdir /run/qformifi.install' EXIT
 trap 'exit 1' HUP INT TERM
 configure_device
+if [ "$action" = check ]; then
+    resource_report
+    echo 'QforMiFi: rough guide only, current RAM /data /run in MiB: SS 24/5/16, Xray 48/7/26.'
+fi
 # Prepare and check everything before touching /data.
 gzip -t probe6.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
@@ -228,8 +235,7 @@ fi
 
 # An update without a link can select the engine only after it has read the
 # installed profile. Keep the other engine out of persistent storage.
-if awk -F= '/^METHOD=/ { m=$2; gsub(/[\047"\r]/, "", m); sub(/[ \t].*$/, "", m) }
-        END { exit m != "vless" }' settings.conf; then
+if uses_xray settings.conf; then
     engine=xray
     unused='sslocal.gz LICENSE.shadowsocks-rust'
     [ -s LICENSE.Xray ] && gzip -t LICENSES.xray.gz || reject "Missing Xray licenses."
@@ -264,8 +270,8 @@ for f in sslocal.gz xray.gz; do
 done
 [ "$free_kb" -ge "$need_kb" ] || reject "Insufficient /data space for $engine. Need $need_kb KiB, have $free_kb KiB including the old engine."
 
-if ! T9_BASE=$PWD MIFI_EXPECT_LAN=$lan sh ./qfort9 probe >$log 2>&1; then cat $log; exit 1; fi
-if [ "$action" = check ]; then echo "QforMiFi: preflight passed"; exit 0; fi
+if ! MIFI_BASE=$PWD MIFI_EXPECT_LAN=$lan sh ./qformifi probe >$log 2>&1; then cat $log; exit 1; fi
+if [ "$action" = check ]; then echo "QforMiFi: preflight passed ($engine)"; exit 0; fi
 
 # Keep a copy of the current version and its state.
 if [ -d $base ]; then
@@ -276,13 +282,13 @@ elif [ -e "$init" ]; then
     reject "An old startup entry exists without its installation. Check $init first."
 fi
 main=$(cat $pid 2>/dev/null) || :
-running=$($base/qfort9 status 2>/dev/null | grep '^service: *running') || :
+running=$($base/qformifi status 2>/dev/null | grep '^service: *running') || :
 
 
 # The running proxy uses a copy in memory. Free the space for its replacement
 # only after a complete backup exists, also when restoring a failed update.
 put() {
-    mkdir -p $base
+    mkdir -p $base || return 1
     for f in sslocal.gz xray.gz; do
         if [ -f "$f" ] && ! cmp -s "$f" "$base/$f"; then rm -f "$base/$f" || return 1; fi
     done
@@ -291,12 +297,11 @@ put() {
         if cmp -s "$f" "$base/$f"; then continue; fi
         pending=$(mktemp "$base/.stage.XXXXXX") || return 1
         cp "$f" "$pending" || return 1
-        case "$f" in qfort9|qformifi) chmod 755 "$pending" || return 1 ;; esac
+        if [ "$f" = qformifi ]; then chmod 755 "$pending" || return 1; fi
         sync && mv "$pending" "$base/$f" || return 1
         pending=''
     done
-    chmod 755 $base/qfort9 || return 1
-    if [ -f "$base/qformifi" ]; then chmod 755 "$base/qformifi"; fi
+    chmod 755 $base/qformifi || return 1
 }
 
 # Go back to the version, the service and the start at boot from before.
@@ -304,27 +309,27 @@ put_back() {
     bad=''
     # A proxy that was just started needs a moment to write its number.
     sleep 2
-    if [ "$(cat $pid 2>/dev/null)" != "$main" ]; then $base/qfort9 stop; fi
+    if [ "$(cat $pid 2>/dev/null)" != "$main" ]; then $base/qformifi stop || bad=1; fi
     for f in *; do
-        [ ! -f "$f" ] || [ -e "$old/base/$f" ] || rm -f "$base/$f"
+        [ ! -f "$f" ] || [ -e "$old/base/$f" ] || rm -f "$base/$f" || bad=1
     done
     # An older updater cannot clean up a client it has never shipped.
     for client in sslocal xray; do
         if [ ! -f "$old/base/$client.gz" ] && [ -f "$client.gz" ]; then
-            rm -f "/run/qfort9/$client" "/run/qfort9/$client.sum" "/run/qfort9/$client.new"
+            rm -f "/run/qformifi/$client" "/run/qformifi/$client.sum" "/run/qformifi/$client.new" || bad=1
         fi
     done
     cd "$old"/base && put || bad=1
     # "check" unpacks the previous engine, also if the proxy never stopped.
-    if [ -n "$running" ]; then $base/qfort9 check && $base/qfort9 start || bad=1; fi
+    if [ -n "$running" ]; then $base/qformifi check && $base/qformifi start || bad=1; fi
     if [ -f "$old"/init ]; then
-        cp -p "$old"/init $init && update-rc.d qfort9 defaults >/dev/null || bad=1
+        cp -p "$old"/init $init && update-rc.d qformifi defaults >/dev/null || bad=1
     elif [ -f $init ]; then
-        rm -f $init
-        update-rc.d qfort9 remove >/dev/null 2>&1
+        rm -f $init || bad=1
+        update-rc.d qformifi remove >/dev/null 2>&1 || bad=1
     fi
-    if [ -n "$bad" ]; then echo "Not everything could be put back. Run the installer again."
-    else echo "The previous version is back."; fi
+    [ -z "$bad" ] || return 1
+    echo "The previous version is back."
 }
 
 finish() {
@@ -333,27 +338,32 @@ finish() {
     trap - EXIT
     # A second Ctrl-C must not stop this. The proxy needs TERM later, so do not ignore it.
     trap '' HUP INT
-    trap : TERM
-    if [ -n "${pending:-}" ]; then rm -f "$pending"; pending=''; fi
+    trap : TERM PIPE
+    case "$result" in 0|3) ;; *) result=1 ;; esac
+    if [ -n "${pending:-}" ]; then rm -f "$pending" || result=8; pending=''; fi
     cat $log
     # 3 means that it works, but could not be set to start at boot.
     if [ $result != 0 ] && [ $result != 3 ]; then
         if [ -d "$old" ]; then
             (echo "This did not work. Putting the previous version back.")
-            put_back </dev/null >$log 2>&1
+            put_back </dev/null >$log 2>&1 || result=8
             cat $log
         elif [ -d "$base" ]; then
             # Fresh install. No previous files or startup entry existed.
-            if [ -x "$base/qfort9" ]; then
+            if [ -x "$base/qformifi" ]; then
                 sleep 2
-                "$base/qfort9" uninstall </dev/null >$log 2>&1
+                "$base/qformifi" uninstall </dev/null >$log 2>&1 || result=8
             fi
-            for f in *; do [ ! -f "$f" ] || rm -f "$base/$f"; done
-            rmdir "$base" 2>/dev/null
+            for f in *; do [ ! -f "$f" ] || rm -f "$base/$f" || result=8; done
+            rmdir "$base" 2>/dev/null || result=8
         fi
     fi
-    if [ -n "${pending:-}" ]; then rm -f "$pending"; fi
-    rmdir /run/qfort9.install
+    if [ -n "${pending:-}" ]; then rm -f "$pending" || result=8; fi
+    rmdir /run/qformifi.install
+    if [ "$result" = 8 ]; then
+        echo "QforMiFi: ERROR: recovery incomplete. Inspect the hotspot before rebooting." >&2
+        if [ -d "$old" ]; then echo "Private backup in $old (RAM only)." >&2; fi
+    fi
     exit $result
 }
 
@@ -362,21 +372,197 @@ echo "Starting the proxy. This takes about 20 seconds."
 trap finish EXIT
 for f in $unused; do rm -f "$base/$f"; done
 put 2>$log
-$base/qfort9 install </dev/null >>$log 2>&1
+$base/qformifi install </dev/null >>$log 2>&1
 EOF
 }
 
 # Unpacks the package on the hotspot and runs the setup. Keep it short: old SSH
 # servers refuse commands over 1024 bytes.
-unpack='umask 077; new=$(mktemp -d /run/qfort9.XXXXXX) || exit 1
-tar -xf - -C $new && sh $new/setup
-result=$?; rm -rf $new; exit $result'
+unpack='umask 077; new=$(mktemp -d /run/qformifi.XXXXXX) || exit 1
+if tar -xf - -C "$new"; then sh "$new/setup"; result=$?; else result=1; fi
+if [ "$result" = 8 ] && [ -d "$new/old" ]; then
+    rm -rf "$new/qformifi" "$new/setup" "$new/log"
+else rm -rf "$new"; fi
+exit "$result"'
+
+# A panel session provides its own OpenSSH control socket. Do not silently
+# authenticate a second time if that session has closed.
+ssh_hotspot() {
+    if [ -n "${MIFI_SSH_SOCKET:-}" ]; then
+        ssh -S "$MIFI_SSH_SOCKET" -T -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=false \
+            -o ClearAllForwardings=yes "root@$host" "$@"
+    else
+        ssh -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 "root@$host" "$@"
+    fi
+}
+
+# Always read interactive answers from a terminal, even when the installer
+# itself came in on stdin. Restore the terminal on interrupts and errors.
+cleanup_install() {
+    result=$?
+    if [ -n "$tty_mode" ]; then stty "$tty_mode" </dev/tty; fi
+    if [ "$result" = 8 ] && [ -d "$tmp/old" ]; then
+        rm -rf "${tmp:?}/qformifi" "$tmp/setup" "$tmp/log" "$tmp/src" "$tmp/SHA256SUMS"
+    else
+        rm -rf "${tmp:?}"
+    fi
+}
+
+prompt_link() {
+    if tty_mode=$(stty -g </dev/tty 2>/dev/null); then
+        stty -echo </dev/tty || die "cannot disable terminal echo"
+    else
+        tty_mode=''
+        [ -z "$wizard" ] || die "Cannot hide input. Use --stdin. / 无法隐藏输入，请改用 --stdin。"
+        echo "Warning: input will be visible. Use --stdin to read from a private file."
+    fi
+    printf '> '
+    IFS= read -r link </dev/tty || die "cannot read a link"
+    if [ -n "$tty_mode" ]; then
+        stty "$tty_mode" </dev/tty || die "cannot restore terminal"
+        tty_mode=''
+        echo
+    fi
+}
+
+stage_link() {
+    if [ -n "$link" ] && ! printf '%s\n' "$link" | read_link >"$tmp/qformifi/server.new"; then
+        # A partial write can contain credentials. Only show a parser message.
+        why=$(sed -n '1{ /=/!p; }' "$tmp/qformifi/server.new")
+        die "${why:-cannot prepare node settings}"
+    fi
+}
+
+wizard_text() {
+    if [ "$lang" = zh ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
+}
+
+wizard_ask() {
+    wizard_text "$1" "$2"
+    printf '> '
+    IFS= read -r answer </dev/tty || die "No input. / 未收到输入。"
+}
+
+wizard_begin() {
+    { true </dev/tty; } 2>/dev/null || die "--wizard needs a terminal. / 向导需要交互终端。"
+    case "${MIFI_LANG:-}" in
+        en|zh) lang=$MIFI_LANG ;;
+        '') case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in zh*|ZH*) lang=zh ;; *) lang=en ;; esac ;;
+        *) die "MIFI_LANG must be en or zh. / 请选择 en 或 zh。" ;;
+    esac
+    printf 'QforMiFi · 1 English / 2 中文 [%s]\n> ' "$lang"
+    IFS= read -r answer </dev/tty || die "No input. / 未收到输入。"
+    case "$answer" in 1|en) lang=en ;; 2|zh) lang=zh ;; '') ;; *) die "Choose 1 or 2. / 请选择 1 或 2。" ;; esac
+    if [ -z "$here" ] && [ -z "${MIFI_HOST:-}" ]; then
+        wizard_text "Join the main Wi-Fi. For A10 try mobile.hotspot, for Turbo 2 try hotspot.webui." \
+                    "请连接主 Wi-Fi。A10 可试用 mobile.hotspot，Turbo 2 可试用 hotspot.webui。"
+        wizard_ask "Hotspot SSH address [$host]" "热点 SSH 地址 [$host]"
+        host=${answer:-$host}
+    fi
+}
+
+wizard_device() {
+    # Use the same model checks here and again on target during setup.
+    # shellcheck disable=SC1090,SC1091
+    . "$src/qformifi/device.sh" || die "missing device.sh"
+    if [ -n "$here" ]; then
+        target=local
+        wizard_inventory >"$tmp/inventory" || die "device check failed"
+    else
+        target=$host
+        wizard_text "Reading $host over SSH. Enter its root SSH password if prompted." \
+                    "通过 SSH 检查 $host。如有提示，请输入热点的 root SSH 密码。"
+        { cat "$src/qformifi/device.sh" && printf '\nwizard_inventory\n'; } |
+            ssh_hotspot 'sh -s' >"$tmp/inventory" || die "SSH check failed. / SSH 检查失败。"
+    fi
+
+    # Treat SSH output as data. Never source or evaluate remote text.
+    seen='' saved='' model='' boot='' sysv='' profile='' ram='' source='' data='' run='' hint=''
+    while IFS='=' read -r key val; do
+        case "$key" in
+            detected) seen=$val ;;
+            saved) saved=$val ;;
+            boot) boot=$val ;;
+            sysv) sysv=$val ;;
+            profile) profile=$val ;;
+            ram_available_kib) ram=$val ;;
+            ram_source) source=$val ;;
+            data_free_kib) data=$val ;;
+            run_free_kib) run=$val ;;
+            engine_hint) hint=$val ;;
+        esac
+    done <"$tmp/inventory"
+    case "$seen" in t9|t10|a10|linkzone2|tmohs1|turbo2|rt410|conflict|'') ;; *) die "invalid device report" ;; esac
+    case "$profile" in ss|xray|none) ;; *) die "invalid profile report" ;; esac
+    case "$sysv" in yes|no) ;; *) die "invalid startup report" ;; esac
+    case "$ram$source$data$run" in *[!a-zA-Z0-9]*) die "invalid resource report" ;; esac
+    wizard_text "Detected model: ${seen:-unknown}" "自动识别机型：${seen:-未知}"
+    if [ -z "${MIFI_MODEL:-}$saved" ]; then
+        case "$seen" in
+            rt410)
+                wizard_ask "RT410: check the original carrier. 1 T-Mobile T10 / 2 AT&T A10" \
+                           "RT410 请核对原运营商。1 T-Mobile T10 / 2 AT&T A10"
+                case "$answer" in 1|t10) MIFI_MODEL=t10 ;; 2|a10) MIFI_MODEL=a10 ;; *) die "Choose T10 or A10. / 请选择 T10 或 A10。" ;; esac ;;
+            '')
+                wizard_ask "Check the label. Enter t9, t10, a10, linkzone2, tmohs1 or turbo2." \
+                           "请核对标签，输入 t9、t10、a10、linkzone2、tmohs1 或 turbo2。"
+                MIFI_MODEL=$answer ;;
+        esac
+    fi
+    select_model "$seen" "${MIFI_MODEL:-}" "$saved"
+    MIFI_MODEL=$model
+    if [ "$sysv" = no ]; then
+        [ "${MIFI_BOOT:-}" != sysv ] || die "SysV unavailable. / 不支持 SysV 自启。"
+        wizard_text "No writable SysV startup. Start manually after each reboot." \
+                    "无法设置 SysV 自启，重启后请手动启动。"
+        MIFI_BOOT=manual
+    elif [ -z "${MIFI_BOOT:-}" ]; then
+        case "$boot" in manual) ;; *) boot=sysv ;; esac
+        wizard_ask "Startup: 1 automatic (sysv) / 2 manual [$boot]" "启动方式：1 开机自启 (sysv) / 2 手动 [$boot]"
+        case "${answer:-$boot}" in 1|sysv) MIFI_BOOT=sysv ;; 2|manual) MIFI_BOOT=manual ;; *) die "Choose 1 or 2. / 请选择 1 或 2。" ;; esac
+    fi
+
+    wizard_text "Available (KiB): RAM $ram ($source), /data $data, /run $run" \
+                "当前可用 (KiB)：内存 $ram ($source)，/data $data，/run $run"
+    wizard_text "Rough guide for RAM /data /run (MiB): Shadowsocks 24/5/16, Xray 48/7/26. No hardware guarantee." \
+                "内存、/data、/run 参考值 (MiB)：Shadowsocks 24/5/16，Xray 48/7/26。估算不代表真机保证。"
+    case "$hint" in
+        xray) wizard_text "Both fit the estimate. Use Xray for VLESS + REALITY + Vision." \
+                          "两者都符合估算值。VLESS + REALITY + Vision 请用 Xray。" ;;
+        ss) wizard_text "Shadowsocks is recommended for the available resources." "按当前可用资源，建议使用 Shadowsocks。" ;;
+        low) wizard_text "Low resources. Free space or RAM before installing." "可用资源不足，建议先释放空间或内存。" ;;
+        unknown) wizard_text "Insufficient data for a recommendation." "数据不足，无法推荐。" ;;
+        *) die "invalid resource report" ;;
+    esac
+    if [ "$profile" != none ]; then
+        wizard_text "Press Enter to keep your current $profile server." "直接回车保留当前 $profile 节点。"
+    fi
+    wizard_text "Paste one ss:// or vless:// link (hidden)." "请粘贴一条 ss:// 或 vless:// 链接（输入隐藏）。"
+    prompt_link
+    [ -n "$link" ] || [ "$profile" != none ] || die "A link is required. / 首次安装需要节点链接。"
+}
+
+wizard_confirm() {
+    if [ -z "$link" ]; then selected=$profile
+    elif [ "$engines" = "$xr" ]; then selected=xray
+    else selected=ss; fi
+    if [ "$selected" = ss ]; then selected=Shadowsocks; else selected='Xray (VLESS + REALITY + Vision)'; fi
+    printf '%s · %s · %s · LAN=%s · %s\n' "$target" "$MIFI_MODEL" "$selected" "${MIFI_LAN:-auto}" "$MIFI_BOOT"
+    wizard_ask "Run preflight, then install and start the proxy? [y/N]" "预检通过后安装并启动代理？[y/N]"
+    case "$answer" in y|Y|yes|YES|是) ;; *) wizard_text "Cancelled." "已取消。"; exit 0 ;; esac
+}
 
 main() {
-    here='' action=install
+    here='' action=install wizard=''
     if [ "${1:-}" = --local ]; then here=1; shift; fi
+    if [ "${1:-}" = --wizard ]; then
+        [ "$#" = 1 ] || die "--wizard only combines with --local. / 向导只能与 --local 合用。"
+        [ -z "${MIFI_ENGINE:-}" ] || die "Unset MIFI_ENGINE for --wizard. / 使用向导前请取消 MIFI_ENGINE。"
+        wizard=1
+        shift
+    fi
     if [ "${1:-}" = --check ]; then action=check; shift; fi
-    [ "$#" -le 1 ] || die "usage: sh install.sh [--local] [--check] [--stdin | LINK]"
+    [ "$#" -le 1 ] || die "usage: sh install.sh [--local] --wizard or sh install.sh [--local] [--check] [--stdin | LINK]"
     link=${1:-}
     case "$link" in
         --update)
@@ -403,7 +589,11 @@ main() {
     case "${MIFI_LAN:-}" in *[!A-Za-z0-9_.-]*) die "invalid MIFI_LAN" ;; esac
     case "${MIFI_BOOT:-}" in manual|sysv|'') ;; *) die "invalid MIFI_BOOT" ;; esac
     # This only selects the transport. The target verifies the actual product.
-    if { [ "${1:-}" = --keep ] && [ -x /data/qfort9/qfort9 ]; } ||
+    if [ -n "${MIFI_SSH_SOCKET:-}" ]; then
+        [ -z "$here" ] || die "MIFI_SSH_SOCKET requires remote installation"
+        [ -n "${MIFI_HOST:-}" ] || die "MIFI_SSH_SOCKET requires MIFI_HOST"
+        case "$MIFI_SSH_SOCKET" in /*) ;; *) die "MIFI_SSH_SOCKET must be an absolute path" ;; esac
+    elif { [ "${1:-}" = --keep ] && [ -x /data/qformifi/qformifi ]; } ||
        cat /proc/device-tree/model /proc/cpuinfo /etc/model 2>/dev/null |
            tr '\000' '\n' | grep -qiE 'R717|RT410|MW43TM|TMOHS1|CT2MHS01|MDM9[0-9]{3}|Franklin (T9|A10|T10)|Alcatel LINKZONE 2'; then here=1; fi
     if [ -n "$here" ]; then
@@ -412,39 +602,28 @@ main() {
     else
         command -v ssh >/dev/null || die "ssh is missing on this computer"
     fi
-    if [ "$action" = install ] && [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
-        echo "Paste a Shadowsocks or VLESS REALITY Vision link and press Enter."
-        echo "To update and keep the server you already set, just press Enter."
-        if tty_mode=$(stty -g </dev/tty 2>/dev/null); then
-            trap 'stty "$tty_mode" </dev/tty' EXIT
-            trap 'exit 1' HUP INT TERM
-            stty -echo </dev/tty || die "cannot disable terminal echo"
-        else
-            tty_mode=''
-            echo "Warning: input will be visible. Use --stdin to read from a private file."
-        fi
-        printf '> '
-        IFS= read -r link </dev/tty || die "cannot read a link"
-        if [ -n "$tty_mode" ]; then
-            stty "$tty_mode" </dev/tty || die "cannot restore terminal"
-            trap - EXIT HUP INT TERM
-            echo
-        fi
+    if [ -n "$wizard" ]; then wizard_begin; fi
+    if [ -z "$here" ] && [ -n "$wizard${MIFI_SSH_SOCKET:-}" ]; then
+        case "$host" in ''|-*|*[!a-zA-Z0-9_.:-]*) die "invalid SSH address" ;; esac
     fi
 
     umask 077
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qfort9.XXXXXX") || die "cannot create a temporary folder"
-    trap 'rm -rf "${tmp:?}"' EXIT
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qformifi.XXXXXX") || die "cannot create a temporary folder"
+    tty_mode=''
+    trap cleanup_install EXIT
     trap 'exit 1' HUP INT TERM
 
-    mkdir "$tmp/qfort9" || die "cannot create staging folder"
-    if [ -n "$link" ]; then
-        printf '%s\n' "$link" | read_link >"$tmp/qfort9/server.new" || die "$(cat "$tmp/qfort9/server.new")"
+    mkdir "$tmp/qformifi" || die "cannot create staging folder"
+    if [ -z "$wizard" ] && [ "$action" = install ] && [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
+        echo "Paste a Shadowsocks or VLESS REALITY Vision link and press Enter."
+        echo "To update and keep the server you already set, just press Enter."
+        prompt_link
     fi
+    stage_link
 
     # Use the files next to this script if there are any, otherwise download them.
     src=$(dirname "$0")
-    if [ "${1:-}" = --update ] || [ ! -f "$0" ] || [ ! -f "$src/qfort9/sslocal.gz" ]; then
+    if [ "${1:-}" = --update ] || [ ! -f "$0" ] || [ ! -f "$src/qformifi/sslocal.gz" ]; then
         say "downloading"
         mkdir "$tmp/src"
         fetch SHA256SUMS >"$tmp/SHA256SUMS" || die "cannot download SHA256SUMS"
@@ -454,39 +633,49 @@ main() {
         rm -f "$tmp/src.tgz"
         src=$(echo "$tmp"/src/*)
         if [ "${1:-}" = --update ]; then
-            sh "$src/install.sh" --local --keep || die "update failed"
+            sh "$src/install.sh" --local --keep || install_error "$?" "update failed"
             exit 0
         fi
+    fi
+    if [ -n "$wizard" ]; then
+        wizard_device
+        stage_link
     fi
     # For a new link only send the selected engine. On local updates avoid
     # copying the extracted archives a second time into the same RAM disk.
     ss='sslocal.gz LICENSE.shadowsocks-rust'
     xr='xray.gz LICENSE.Xray LICENSES.xray.gz'
     if [ -z "$link" ]; then engines="$ss $xr"
-    elif grep -q "^METHOD='vless'$" "$tmp/qfort9/server.new"; then engines=$xr
+    elif grep -q "^METHOD='vless'$" "$tmp/qformifi/server.new"; then engines=$xr
     else engines=$ss; fi
-    for f in qfort9 qformifi device.sh settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
+    if [ -n "$wizard" ]; then wizard_confirm; fi
+    for f in qformifi device.sh panel.sh settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
         case "$f" in
             *.gz)
-                gzip -t "$src/qfort9/$f" || die "the files are damaged. Download them again."
-                if [ -n "$here" ] && ln "$src/qfort9/$f" "$tmp/qfort9/$f" 2>/dev/null; then continue; fi ;;
+                gzip -t "$src/qformifi/$f" || die "the files are damaged. Download them again."
+                if [ -n "$here" ] && ln "$src/qformifi/$f" "$tmp/qformifi/$f" 2>/dev/null; then continue; fi ;;
         esac
-        cp "$src/qfort9/$f" "$tmp/qfort9/" || die "cannot copy $f"
+        cp "$src/qformifi/$f" "$tmp/qformifi/" || die "cannot copy $f"
     done
 
-    cp "$src/install.sh" "$tmp/qfort9/update.sh" || die "missing installer"
-    printf '%s\n' "${MIFI_MODEL:-}" "${MIFI_LAN:-}" "${MIFI_BOOT:-}" "$action" >"$tmp/qfort9/request" || die "cannot prepare request"
+    cp "$src/install.sh" "$tmp/qformifi/update.sh" || die "missing installer"
+    printf '%s\n' "${MIFI_MODEL:-}" "${MIFI_LAN:-}" "${MIFI_BOOT:-}" "$action" >"$tmp/qformifi/request" || die "cannot prepare request"
     setup >"$tmp/setup" || die "cannot prepare setup"
 
     if [ -n "$here" ]; then
         sh "$tmp/setup"
     else
-        say "connecting to the hotspot at $host. Enter its SSH password if asked."
+        if [ -n "$wizard" ]; then
+            wizard_text "Connecting to $host. Enter the root SSH password again if prompted." \
+                        "正在连接 $host。如有提示，请再次输入 root SSH 密码。"
+        else
+            say "connecting to the hotspot at $host. Enter its SSH password if asked."
+        fi
         # Old SSH servers need the two older algorithms. "setup" goes last, so it is
         # missing if the connection breaks.
-        COPYFILE_DISABLE=1 tar -cf - -C "$tmp" qfort9 setup |
-            ssh -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 "root@$host" "$unpack"
-    fi || die "not finished, see above"
+        COPYFILE_DISABLE=1 tar -cf - -C "$tmp" qformifi setup |
+            ssh_hotspot "$unpack"
+    fi || install_error "$?" "not finished, see above"
 }
 
 main "$@"

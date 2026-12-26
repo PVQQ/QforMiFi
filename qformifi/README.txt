@@ -2,11 +2,11 @@ QforMiFi   https://github.com/PVQQ/QforMiFi
 English   https://github.com/PVQQ/QforMiFi/blob/main/README.md
 中文      https://github.com/PVQQ/QforMiFi/blob/main/README.zh-CN.md
 
-All six profiles use /data/qfort9 for upgrade compatibility. Keep this path.
-六款机型都沿用 /data/qfort9 以兼容旧版升级，请保留此路径。
+All six models use /data/qformifi. Run python3 manage.py on your computer.
+六款机型均使用 /data/qformifi。在电脑上运行发行包中的 python3 manage.py 可打开管理页。
 
-/data/qfort9/qformifi status | version | check | restart | stop | start | log
-/data/qfort9/qformifi update | uninstall | purge
+/data/qformifi/qformifi status | version | check | restart | stop | start | log
+/data/qformifi/qformifi update | uninstall | purge
 
 Install or switch clients by pasting an ss:// or vless:// link into the
 installer. VLESS needs raw TCP, REALITY and Vision. Check first with

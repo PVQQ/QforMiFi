@@ -10,7 +10,7 @@ func TestClientSettings(t *testing.T) {
 		Server: "2001:db8::1", Port: 443, SNI: "example.com", Fingerprint: "chrome",
 		UUID: "00000000-0000-4000-8000-000000000001", ShortID: "1234",
 		PublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
-		LAN:       "192.168.1.1", DNS: "2606:4700:4700::1111", ACL: "/run/qfort9/rules.acl",
+		LAN:       "192.168.1.1", DNS: "2606:4700:4700::1111", ACL: "/run/qformifi/rules.acl",
 	}
 	for _, fp := range []string{"chrome", "firefox", "safari", "random"} {
 		c.Fingerprint = fp

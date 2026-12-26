@@ -37,6 +37,81 @@ identify() {
     done | board_id
 }
 
+# One bounded key=value per line for the installer and the local control panel.
+# Low readings are advisory. The installer checks the actual files separately.
+free_kib() {
+    df -k "$1" 2>/dev/null | awk '
+        END { if (NF >= 4 && $(NF-2) ~ /^[0-9]+$/) print $(NF-2); else print "unknown" }
+    '
+}
+
+engine_space_kib() {
+    # Both engines are replaceable, but leave unrelated files out of the budget.
+    for gz in "$1/qformifi/sslocal.gz" "$1/qformifi/xray.gz"; do
+        [ -f "$gz" ] && [ ! -L "$gz" ] || continue
+        du -k "$gz" 2>/dev/null
+    done | awk '$1 ~ /^[0-9]+$/ { used += $1 } END { print used + 0 }'
+}
+
+resource_report() {
+    # Optional paths allow unprivileged tests on synthetic device layouts.
+    meminfo=${1:-/proc/meminfo}
+    if [ ! -r "$meminfo" ]; then meminfo=/dev/null; fi
+    LC_ALL=C awk -v data="$(free_kib "${2:-/data}")" -v run="$(free_kib "${3:-/run}")" \
+        -v reclaim="$(engine_space_kib "${2:-/data}")" '
+        $2 ~ /^[0-9]+$/ && $3 == "kB" { kb[$1] = $2 + 0 }
+        END {
+            source = "unknown"
+            if ("MemAvailable:" in kb) {
+                ram = kb["MemAvailable:"]
+                source = "MemAvailable"
+            } else if ("MemFree:" in kb) {
+                ram = kb["MemFree:"] + kb["Buffers:"] + kb["Cached:"] + kb["SReclaimable:"] - kb["Shmem:"]
+                if (ram < 0) ram = 0
+                source = "estimate"
+            }
+            # Rough headroom for the compressed and unpacked client in /run,
+            # plus runtime RAM. Report real free space separately from the budget.
+            budget = data + reclaim
+            if (source == "unknown" || data == "unknown" || run == "unknown") hint = "unknown"
+            else if (ram >= 49152 && budget >= 7168 && run+0 >= 26624) hint = "xray"
+            else if (ram >= 24576 && budget >= 5120 && run+0 >= 16384) hint = "ss"
+            else hint = "low"
+            print "ram_available_kib=" (source == "unknown" ? "unknown" : sprintf("%.0f", ram))
+            print "ram_source=" source
+            print "data_free_kib=" data
+            print "run_free_kib=" run
+            print "engine_hint=" hint
+        }' "$meminfo"
+}
+
+sysv_available() {
+    command -v update-rc.d >/dev/null && [ -d /etc/init.d ] && [ -w /etc/init.d ]
+}
+
+uses_xray() {
+    awk -F= '/^METHOD=/ { m=$2; gsub(/[\047"\r]/, "", m); sub(/[ \t].*$/, "", m) }
+        END { exit m != "vless" }' "$1"
+}
+
+# Read-only discovery before the wizard accepts a link or asks to install.
+# Never send raw board files, credentials or settings to the computer.
+wizard_inventory() {
+    base=/data/qformifi
+    seen=$(identify)
+    saved='' boot='' profile=none
+    if [ -f "$base/model" ]; then saved=$(cat "$base/model"); fi
+    case "$saved" in t9|t10|a10|linkzone2|tmohs1|turbo2|'') ;; *) reject "Invalid saved model." ;; esac
+    if [ -f "$base/boot" ]; then boot=$(cat "$base/boot"); fi
+    case "$boot" in sysv|manual|'') ;; *) reject "Invalid saved startup mode." ;; esac
+    if [ -s "$base/settings.conf" ]; then
+        if uses_xray "$base/settings.conf"; then profile=xray; else profile=ss; fi
+    fi
+    printf 'detected=%s\nsaved=%s\nboot=%s\nprofile=%s\n' "$seen" "$saved" "$boot" "$profile"
+    if sysv_available; then echo sysv=yes; else echo sysv=no; fi
+    resource_report
+}
+
 select_model() {
     # Arguments are the detected, requested and previously installed models.
     if [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ]; then
@@ -91,16 +166,16 @@ configure_device() {
     for dir in /data /run; do
         [ -d "$dir" ] && [ -w "$dir" ] || reject "Need writable $dir."
     done
-    [ ! -L "$base" ] && [ ! -L /run/qfort9 ] || reject "Unexpected symlink."
+    [ ! -L "$base" ] && [ ! -L /run/qformifi ] || reject "Unexpected symlink."
     saved=''
     if [ -f "$base/model" ]; then saved=$(cat "$base/model")
-    elif [ -x "$base/qfort9" ] && [ -f "$base/settings.conf" ]; then saved=t9; fi
+    fi
     select_model "$(identify)" "$requested_model" "$saved"
 
     if [ -z "$boot" ] && [ -f "$base/boot" ]; then boot=$(cat "$base/boot"); fi
     boot=${boot:-sysv}
     case "$boot" in
-        sysv) command -v update-rc.d >/dev/null && [ -d /etc/init.d ] && [ -w /etc/init.d ] ||
+        sysv) sysv_available ||
                 reject "No writable SysV startup. Use MIFI_BOOT=manual for manual startup." ;;
         manual) if [ -e "$init" ]; then
                     command -v update-rc.d >/dev/null && [ -w /etc/init.d ] ||

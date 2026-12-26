@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "profiles": {
+    "t9": "T-Mobile Franklin T9 (R717)",
+    "t10": "T-Mobile Franklin T10 (RT410)",
+    "a10": "AT&T Franklin A10 (RT410)",
+    "linkzone2": "T-Mobile Alcatel LINKZONE 2 (MW43TM)",
+    "tmohs1": "T-Mobile Hotspot (TMOHS1)",
+    "turbo2": "AT&T Turbo Hotspot 2 (CT2MHS01)"
+  },
+  "reports": []
+}

@@ -12,8 +12,32 @@ present() {
 space() {
     if [ ! -d "$1" ] || ! command -v awk >/dev/null; then echo unknown; return; fi
     df -k "$1" 2>/dev/null | awk '
-        END { if (NF >= 4 && $(NF-2) ~ /^[0-9]+$/) print $(NF-2); else print "unknown" }
+        END { if (NF >= 4 && $(NF-2) ~ /^[0-9]+$/ && length($(NF-2)) <= 9) print $(NF-2); else print "unknown" }
     '
+}
+
+memory_kib() {
+    if [ -r "$1" ] && command -v awk >/dev/null; then
+        value=$(awk -v key="$2:" '$1 == key && $2 ~ /^[0-9]+$/ && length($2) <= 9 && $3 == "kB" {print $2; exit}' "$1" 2>/dev/null) || value=''
+        if [ -n "$value" ]; then echo "$value"; return; fi
+    fi
+    echo unknown
+}
+
+# Only inspect a running client's resident high-water mark, never its arguments.
+peak_kib() {
+    pidfile="$1/run/qformifi/$2.pid"
+    if [ -f "$pidfile" ] && [ ! -L "$pidfile" ] && IFS= read -r pid 2>/dev/null <"$pidfile"; then
+        case "$pid" in
+            ''|0*|*[!0-9]*|????????*) ;;
+            *)
+                if IFS= read -r comm 2>/dev/null <"$1/proc/$pid/comm" && [ "$comm" = "$2" ]; then
+                    memory_kib "$1/proc/$pid/status" VmHWM
+                    return
+                fi ;;
+        esac
+    fi
+    echo unknown
 }
 
 report() {
@@ -32,11 +56,10 @@ report() {
     for dir in data run; do
         printf '%s_free_KiB=%s\n' "$dir" "$(space "$1/$dir")"
     done
-    ram=unknown
-    if [ -r "$1/proc/meminfo" ] && command -v awk >/dev/null; then
-        ram=$(awk '$1 == "MemTotal:" && $2 ~ /^[0-9]+$/ {print $2; exit}' "$1/proc/meminfo")
-    fi
-    printf 'ram_total_KiB=%s\n' "${ram:-unknown}"
+    printf 'ram_total_KiB=%s\n' "$(memory_kib "$1/proc/meminfo" MemTotal)"
+    printf 'ram_available_KiB=%s\n' "$(memory_kib "$1/proc/meminfo" MemAvailable)"
+    printf 'ss_peak_KiB=%s\n' "$(peak_kib "$1" sslocal)"
+    printf 'xray_peak_KiB=%s\n' "$(peak_kib "$1" xray)"
     missing=''
     for tool in ip iptables ip6tables dnsmasq update-rc.d gzip tar sed grep awk; do
         if ! command -v "$tool" >/dev/null 2>&1; then missing="${missing:+$missing }$tool"; fi

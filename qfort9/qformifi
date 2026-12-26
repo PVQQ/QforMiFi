@@ -1,3 +1,0 @@
-#!/bin/sh
-# Retain the original process name for service management and upgrades.
-exec "$(dirname "$0")/qfort9" "$@"
