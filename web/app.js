@@ -112,10 +112,12 @@ const words = {
   tcpFailed: ['TCP connection failed. Check the mobile connection and server.','TCP 连接失败，请检查移动网络及节点。'],
   traffic: ['Data usage','流量统计'], down: ['Download','下载'], up: ['Upload','上传'],
   today: ['Today','今日'], month: ['This month','本月'],
-  network: ['Network & power','网络与电源'], battery: ['Battery','电量'], carrier: ['Carrier','运营商'],
-  charging: ['Charging','充电中'], signal: ['Signal','信号'], clients: ['Recent devices','近期设备'],
+  findImei: ['Where to find the IMEI','在哪里查看 IMEI'],
+  factory: ['Open the factory dashboard ↗','打开原厂管理页 ↗'],
+  label: ['Power off the hotspot and remove the battery. Look for IMEI on the white label inside.','关机后取下电池，查看电池仓内白色标签上的 IMEI。'],
+  clients: ['Recent devices','近期设备'],
   estimate: ['Estimates include the hotspot’s own traffic.','流量包含热点自身用量，仅供参考。'],
-  temperature: ['Temperature','温度'], none: ['No records','暂无记录'],
+  none: ['No records','暂无记录'],
   nodeTip: ['Save up to 12 servers. Test measures TCP latency only.','最多保存 12 个节点。测试仅测量 TCP 延迟。'],
   unlisted: ['No saved server matches the current settings. Choose Use to apply a saved link.','当前配置未匹配任何已保存节点，点“启用”应用已保存的链接。'],
   add: ['Add server','添加节点'], name: ['Server name','节点名称'], edit: ['Edit','编辑'],
@@ -324,8 +326,7 @@ function data(n) {
 }
 function showStats() {
   const s = stats || {}
-  for (const id of ['usage','speed','cell','clients']) $(id).replaceChildren()
-  const unit = (n,u) => Number.isFinite(n) ? n + u : ''
+  for (const id of ['usage','speed','clients']) $(id).replaceChildren()
   set('live', lastStats?.toLocaleTimeString(zh?'zh-CN':'en-GB'))
   for (const [k,n,g] of [['down',s.rxRate,'↓'],['up',s.txRate,'↑']]) {
     const row = el($('speed'),'div','')
@@ -336,13 +337,8 @@ function showStats() {
   for (const k of ['today','month']) pair($('usage'), t(k), data(s[k]))
   const detail = s.reason6 || info?.reason6
   if (info?.running && info.ipv6 === 'auto') pair($('usage'),'IPv6',zh && reason[detail] || detail)
-  set('radio',s.radio)
-  pair($('cell'),t('carrier'),s.carrier)
-  pair($('cell'),t('signal'),unit(s.signal,' dBm'))
-  pair($('cell'),t('battery'),[unit(s.battery,'%'), s.charging && t('charging')].filter(Boolean).join(' · '))
-  pair($('cell'),t('temperature'),unit(s.temperature,' °C'))
   const clients = s.clients || []
-  document.querySelector('summary').textContent = t('clients') + (s.clients ? ' · '+clients.length : '')
+  $('recent').textContent = t('clients') + (s.clients ? ' · '+clients.length : '')
   if (!clients.length) el($('clients'),'dt',t('none'))
   for (const c of clients) pair($('clients'),c.ip,[c.name,c.mac].filter(Boolean).join(' · '))
 }
@@ -366,6 +362,14 @@ function showNodes() {
   $('failover').setAttribute('aria-pressed',!!nodes?.auto)
 }
 function showTools() {
+  const model = info?.model
+  const path = {t9:'About → Account',t10:'About → Account',a10:'About',
+    tmohs1:'Information → Device Information',turbo2:'System → Device Information'}[model]
+  $('imeiHelp').hidden = !path && model!=='linkzone2'
+  $('factory').hidden = !path
+  if (path) $('factory').href = 'http://' + location.hostname + '/'
+  else $('factory').removeAttribute('href')
+  set('imeiPath',path ? path + ' → IMEI' : t('label'))
   const box = $('checks')
   box.hidden = !checks
   box.replaceChildren()

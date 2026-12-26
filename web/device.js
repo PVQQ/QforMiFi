@@ -71,9 +71,8 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
         client:f.client==='1',firewall:f.firewall==='1'}
     }
     if (name==='stats' || name==='diagnose') {
-      for (const k of ['rxRate','txRate','today','month','battery','temperature','signal']) f[k]=number(k)
-      for (const k of ['carrier','radio','reason6']) if (!f[k] || f[k]==='unknown') f[k]=null
-      f.charging = f.charging==='1'?true:f.charging==='0'?false:null
+      for (const k of ['rxRate','txRate','today','month']) f[k]=number(k)
+      if (!f.reason6 || f.reason6==='unknown') f.reason6=null
       f.clients = text.split('\n').filter(l=>l.startsWith('client=')).map(l => {
         const [ip,mac,name]=l.slice(7).split('\t')
         return {ip,mac,name:name==='unknown'?'':name}

@@ -21,7 +21,7 @@ API = r"""#!/bin/sh
 set -eu
 case "$1" in
     status) printf 'model=t9\nversion=v1.4.1\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
-    stats) printf 'rxRate=100\nbattery=unknown\ncharging=0\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
+    stats) printf 'rxRate=100\ntxRate=0\nmonth=unknown\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     rules) cat rules ;;
     save) cat >run/saved ;;
@@ -223,7 +223,7 @@ def browser_test(origin, password, run):
           const status = await request('status'), stats = await request('stats')
           const nodes = await request('nodes'), rules = await request('rules')
           if (status.model !== 't9' || !status.running || status.memory !== 8) throw Error('status')
-          if (stats.rxRate !== 100 || stats.battery !== null || stats.charging !== false ||
+          if (stats.rxRate !== 100 || stats.month !== null || stats.txRate !== 0 ||
               stats.clients[0].name !== 'phone') throw Error('stats')
           if (!nodes.auto || !nodes.nodes[0].active || nodes.nodes[0].name !== '新节点' ||
               nodes.nodes[1].engine !== 'xray') throw Error('nodes')

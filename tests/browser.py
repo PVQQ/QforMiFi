@@ -241,8 +241,7 @@ class Hotspot:
                            boot='sysv', rss=11672, ram_available_kib=53964, data_free_kib=1610,
                            engine_hint='xray', server='test.example:443')
         self.stats = dict(rxRate=2348810, txRate=132120, today=663482368, month=5221423302,
-                          radio='LTE', carrier='T-Mobile', signal=-81, battery=83, temperature=29.5,
-                          charging=1, reason6='TCP and UDP passed')
+                          reason6='TCP and UDP passed')
         self.nodes = {1: ('Seattle', 'xray'), 2: ('Portland', 'xray'), 3: ('New York', 'ss')}
         self.auto, self.active = 0, 1
         self.proxy, self.direct = b'my.example\n', b'mobile.hotspot\nhotspot.webui\n'
@@ -418,13 +417,14 @@ def mobile(browser):
     click('refresh')
     expect(el('home')).to_be_visible()
     expect(el('speed')).to_contain_text('2.2 MiB/s')
-    expect(el('cell')).to_contain_text('83%')
+    expect(page.locator('#cell, #radio, [data-t="network"]')).to_have_count(0)
+    expect(el('recent')).to_have_text('Recent devices · 2')
     expect(el('usage')).to_contain_text('TCP and UDP passed')
     expect(el('engine')).to_have_text('VLESS + REALITY + Vision')
     assert s.status['server'] not in page.content()
     screenshots('en')
     click('language')
-    expect(el('cell')).to_contain_text('充电中')
+    expect(el('recent')).to_have_text('近期设备 · 2')
     expect(el('usage')).to_contain_text('TCP 和 UDP 均通过')
     screenshots('zh')
     for width in (1280, 320):
@@ -437,12 +437,12 @@ def mobile(browser):
         click('language')
     click('language')
     page.emulate_media(color_scheme='dark')
-    page.locator('summary').click()
+    el('recent').click()
     expect(el('clients')).to_contain_text('Phone')
-    s.stats.update(battery='unknown', charging='unknown', txRate='unknown', signal='unknown')
+    s.stats.update(txRate='unknown')
     click('refresh')
     expect(el('speed')).to_contain_text('—')
-    expect(el('cell')).not_to_contain_text('unknown')
+    expect(el('clients')).to_contain_text('Tablet')
     fits()
     s.job = 'running'
     page.reload()
@@ -526,6 +526,26 @@ def mobile(browser):
     expect(el('proxy')).to_have_value('local.example')
     confirm('discard')
     go('tools')
+    expect(el('imeiPath')).to_be_hidden()
+    click('imeiHelp summary')
+    paths = {'t9': 'About → Account', 't10': 'About → Account', 'a10': 'About',
+             'tmohs1': 'Information → Device Information', 'turbo2': 'System → Device Information'}
+    for model in MODELS:
+        s.status.update(model=model)
+        click('refresh')
+        if model == 'linkzone2':
+            expect(el('imeiPath')).to_contain_text('white label')
+            expect(el('factory')).to_be_hidden()
+            assert el('factory').get_attribute('href') is None
+        else:
+            expect(el('imeiPath')).to_have_text(paths[model] + ' → IMEI')
+            expect(el('factory')).to_have_attribute('href', 'http://hotspot.test/')
+            expect(el('factory')).to_have_attribute('rel', 'noopener noreferrer')
+        fits()
+    click('language')
+    expect(el('imeiHelp summary')).to_have_text('在哪里查看 IMEI')
+    click('language')
+    click('imeiHelp summary')
     click('diagnose')
     expect(el('checks')).to_contain_text('Failed')
     click('language')

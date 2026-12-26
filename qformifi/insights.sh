@@ -108,49 +108,6 @@ traffic() {
     ' "$input"
 }
 
-# Power supply temperature is in tenths of a degree Celsius. A missing value
-# must not turn into a plausible reading (notably 0% or 0 degrees).
-battery() {
-    capacity='' status='' temp=''
-    for supply in "$fs"/sys/class/power_supply/*; do
-        [ -f "$supply/type" ] && read -r type <"$supply/type" && [ "$type" = Battery ] || continue
-        if [ -r "$supply/present" ] && read -r present <"$supply/present" && [ "$present" = 0 ]; then continue; fi
-        [ ! -r "$supply/capacity" ] || read -r capacity <"$supply/capacity"
-        [ ! -r "$supply/status" ] || read -r status <"$supply/status"
-        [ ! -r "$supply/temp" ] || read -r temp <"$supply/temp"
-        break
-    done
-    awk -v pct="$capacity" -v state="$status" -v temp="$temp" 'BEGIN {
-        print "battery=" (pct~/^[0-9]+$/ && pct+0<=100 ? pct : "unknown")
-        print "temperature=" (temp~/^-?[0-9]+$/ && temp+0>=-600 && temp+0<=1200 ? sprintf("%.1f",temp/10) : "unknown")
-        print "charging=" (state=="Charging" ? "1" : state~/^(Discharging|Not charging|Full)$/ ? "0" : "unknown")
-    }'
-}
-
-# No universal modem API exists across carrier builds. Only read explicit
-# cellular measurements. A firmware adapter may publish the same three fields
-# in a root-owned /run/qformifi/radio file. Never infer LTE from Wi-Fi RSSI.
-radio() {
-    {
-        if [ -n "$wan" ]; then
-            modem=$fs/sys/class/net/$wan/device
-            for key in signal_dbm operator_name network_type; do
-                if [ -f "$modem/$key" ] && read -r reading <"$modem/$key"; then
-                    printf '%s=%s\n' "$key" "$reading"
-                fi
-            done
-        fi
-        if [ -f "$run/radio" ] && [ ! -L "$run/radio" ]; then head -c 512 "$run/radio"; fi
-    } | awk -F= '
-        BEGIN {sig=name=rat="unknown"}
-        NF==2 && $1=="signal_dbm" && $2~/^-[0-9]+$/ && $2+0>=-160 && $2+0<=-1 {sig=$2}
-        NF==2 && $1=="operator_name" && $2~/^[a-zA-Z0-9][a-zA-Z0-9 .&+_-]*$/ &&
-            length($2)<=32 && $2!~/[0-9][0-9][0-9][0-9][0-9][0-9][0-9]/ {name=$2}
-        NF==2 && $1=="network_type" && $2~/^(GSM|GPRS|EDGE|UMTS|HSPA[+]?|WCDMA|LTE[+]?|LTE-A|2G|3G|4G[+]?|5G|NR)$/ {rat=$2}
-        END {print "signal=" sig "\ncarrier=" name "\nradio=" rat}
-    '
-}
-
 reason6() {
     state=unknown
     if [ -f "$run/ipv6.state" ] && [ ! -L "$run/ipv6.state" ]; then
@@ -253,7 +210,5 @@ else day=$(date +%Y%m%d); fi
 case "$day" in 20[2-9][0-9][01][0-9][0-3][0-9]) ;; *) day='' ;; esac
 traffic
 [ "$action" != tick ] || exit 0
-battery 2>/dev/null
-radio 2>/dev/null
 reason6
 if [ "$action" = stats ]; then clients 2>/dev/null; else diagnose; fi
