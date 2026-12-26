@@ -22,6 +22,15 @@ fi
 # ---------- the network ----------
 #   dev (a phone) --- t9 (bridge0, rmnet0) --- net (carrier and web sites) --- srv (Shadowsocks)
 
+# Model the hotspot's RAM filesystem after downloads. Never mount over
+# the host's /run. Both CI suites start in a private mount namespace.
+if [ "${HOTSPOT_RUN:-}" = yes ]; then
+    [ /proc/self/ns/mnt -ef /proc/1/ns/mnt ] && exit 2
+    [ "$(findmnt -n -o PROPAGATION -T /run)" = private ] || exit 2
+    findmnt -T /run
+    mount -t tmpfs -o nosuid,nodev,mode=755,size=128m hotspot-run /run || exit 1
+fi
+
 t9=10.64.0.2 t96=2001:db8:b::2 srv=198.51.100.10 srv6=2001:db8:c::10       # as seen by web sites
 for n in dev t9 net srv; do ip netns add $n && ip -n $n link set lo up || exit 1; done
 cable() { ip link add "$2" netns "$1" type veth peer name "$4" netns "$3"; ip -n "$1" link set "$2" up; ip -n "$3" link set "$4" up; }
