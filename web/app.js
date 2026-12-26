@@ -91,6 +91,7 @@ const words = {
   unavailable: ['Could not read the configuration. Check the installation over SSH.', '无法读取配置，请通过 SSH 检查安装情况。'],
   wifi: ['Hotspot management', '热点管理'],
   home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
+  loginTimeout: ['Sign-in timed out. Check your Wi-Fi and try again.','登录超时，请检查热点连接后重试。'],
   signing: ['Signing in…','正在登录…'],
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
   logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
@@ -153,7 +154,7 @@ const fields = ['default', 'ipv6', 'direct', 'proxy']
 let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
 let info, rules, lastRead, action, message, failure, token, selected
-let signing
+let signing, sample
 let dirty = false, busy = false, reveal = false, writing = false
 let signed = !hot, tab = 'home', mode = 'custom'
 let stats, nodes, checks, log, lastStats, polling, latency = {}
@@ -416,6 +417,8 @@ function render() {
   editor()
 }
 function wipe() {
+  sample?.abort()
+  sample = polling = null
   signed = dirty = false
   tab = 'home'
   info = nodes = stats = rules = checks = log = lastRead = lastStats = null
@@ -439,8 +442,8 @@ function error(err,name) {
   if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
 }
-async function readings() {
-  const session = info, result = await request('stats')
+async function readings(signal=signing?.signal) {
+  const session = info, result = await hot.request('stats',{},signal)
   if (!signed || info!==session) return
   stats = result
   lastStats = new Date()
@@ -463,7 +466,7 @@ async function run(name, payload) {
   }
   render()
   try {
-    if (polling && name!=='logout' && !signing) await polling
+    if (polling) await polling
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
@@ -506,7 +509,7 @@ async function run(name, payload) {
     if (!writing) message = failure ? 'lastFailed' : name === 'discard' ? 'reloaded' : null
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
-    failure = signing?.signal.aborted ? 'timeout' : error(err,name)
+    failure = signing?.signal.aborted ? (signed?'timeout':'loginTimeout') : error(err,name)
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
       return wipe()
@@ -539,12 +542,13 @@ async function run(name, payload) {
 if (hot) setInterval(() => {
   if (document.hidden || tab!=='home' || busy || polling || !info ||
       $('confirm').open || Date.now() - lastRead > 60000) return
-  polling = readings().then(showStats).catch(err => {
-    if (!signed) return
+  const current = sample = new AbortController()
+  polling = readings(current.signal).then(showStats).catch(err => {
+    if (!signed || current!==sample) return
     stats = lastStats = null
     if (err==='auth') { wipe(); render() }
     else showStats()
-  }).finally(() => { polling=null })
+  }).finally(() => { if (current===sample) sample=polling=null })
 },5000)
 
 function clearSecret() {

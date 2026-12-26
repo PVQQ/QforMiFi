@@ -91,7 +91,7 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
       body:typeof payload==='string'?encoder.encode(payload):payload})
     if (!res.ok) {
       const code=await res.text()
-      if (code==='auth') remember('')
+      if (code==='auth' && session===key && !signal?.aborted) remember('')
       throw code
     }
     if (res.status===202) {

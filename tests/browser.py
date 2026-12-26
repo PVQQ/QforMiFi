@@ -655,9 +655,10 @@ def mobile(browser):
     click('logout')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     s.hold = False
-    s.delayed.pop().fulfill(body=s.handle('stats', b''))
     login()
+    s.delayed.pop().fulfill(status=403, body='auth')
     go('routes')
+    assert page.evaluate("sessionStorage.getItem('mifi-session')") == s.token
     el('proxy').fill('unsaved.example')
     s.offline = True
     click('logout')
