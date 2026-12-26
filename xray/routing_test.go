@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -107,7 +108,7 @@ func TestDNSRouting(t *testing.T) {
 		routeRecord("else.test.", &dnsmessage.AResource{A: unrelated.As4()}),
 	}
 	calls := 0
-	d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, _ []byte) ([]byte, error) {
+	d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, _ []byte, _ bool) ([]byte, error) {
 		calls++
 		if !proxy || addr != "remote:53" {
 			t.Fatal("proxy DNS sent to the wrong resolver")
@@ -136,7 +137,7 @@ func TestDNSDirectAndSharedAddress(t *testing.T) {
 		request := routePack(t, m)
 		m.Response = true
 		m.Answers = []dnsmessage.Resource{routeRecord(name, &dnsmessage.AAAAResource{AAAA: ip.As16()})}
-		d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, _ []byte) ([]byte, error) {
+		d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, _ []byte, _ bool) ([]byte, error) {
 			if proxy != viaProxy || !proxy && addr != "lan:53" || proxy && addr != "remote:53" {
 				t.Fatal("wrong resolver")
 			}
@@ -168,7 +169,7 @@ func TestDNSFailsClosed(t *testing.T) {
 		m.Response = true
 		m.Answers = []dnsmessage.Resource{routeRecord("proxy.test.", &dnsmessage.AResource{A: ip.As4()})}
 		calls := 0
-		d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, _ string, _ []byte) ([]byte, error) {
+		d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, _ string, _ []byte, _ bool) ([]byte, error) {
 			calls++
 			if !proxy {
 				t.Fatal("failed over to direct DNS")
@@ -208,7 +209,7 @@ func TestDNSLoopback(t *testing.T) {
 	}
 	listen := socket.Addr().String()
 	socket.Close()
-	stop, err := r.serveDNS(listen, "lan:53", "remote:53", func(_ context.Context, _ bool, _ string, packet []byte) ([]byte, error) {
+	stop, err := r.serveDNS(listen, "lan:53", "remote:53", func(_ context.Context, _ bool, _ string, packet []byte, _ bool) ([]byte, error) {
 		var m dnsmessage.Message
 		if err := m.Unpack(packet); err != nil {
 			return nil, err
@@ -249,5 +250,96 @@ func TestDNSLoopback(t *testing.T) {
 		if response.Unpack(res) != nil || !response.Response || response.ID != 123 {
 			t.Fatal("invalid loopback response")
 		}
+	}
+}
+
+func TestDNSTruncatedRetry(t *testing.T) {
+	for _, tc := range []struct {
+		policy, name, resolver string
+		proxy                  bool
+	}{
+		{"bypass_all", "proxy.test.", "remote:53", true},
+		{"proxy_all", "direct.test.", "lan:53", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testRoutes(t, tc.policy)
+			ip := netip.MustParseAddr("203.0.113.8")
+			m := routeQuery(tc.name, dnsmessage.TypeA)
+			req := routePack(t, m)
+			m.Response = true
+			m.Answers = []dnsmessage.Resource{routeRecord(tc.name, &dnsmessage.AResource{A: ip.As4()})}
+			complete := routePack(t, m)
+			m.Truncated = true
+			partial := routePack(t, m)
+			calls := 0
+			d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, packet []byte, tcp bool) ([]byte, error) {
+				calls++
+				if calls > 2 || tcp != (calls == 2) || proxy != tc.proxy || addr != tc.resolver || !bytes.Equal(packet, req) {
+					t.Fatal("retry changed resolver, route, transport order or query")
+				}
+				if !tcp {
+					// A resolver may truncate in the middle of the answer.
+					return partial[:len(partial)-1], nil
+				}
+				return complete, nil
+			}}
+			if !bytes.Equal(d.reply(context.Background(), req), complete) || calls != 2 || r.useProxy(ip) != tc.proxy {
+				t.Fatal("did not learn the complete reply from the TCP retry")
+			}
+		})
+	}
+}
+
+func TestDNSTruncatedFailsClosed(t *testing.T) {
+	for _, fault := range []string{"udp-id", "udp-name", "udp-extra-question", "udp-incomplete-question", "tcp-id", "tcp-type", "tcp-error", "tcp-truncated"} {
+		t.Run(fault, func(t *testing.T) {
+			r := testRoutes(t, "bypass_all")
+			ip := netip.MustParseAddr("203.0.113.9")
+			req := routePack(t, routeQuery("proxy.test.", dnsmessage.TypeA))
+			calls := 0
+			d := dnsForwarder{r, "lan:53", "remote:53", func(_ context.Context, proxy bool, addr string, _ []byte, tcp bool) ([]byte, error) {
+				calls++
+				if calls > 2 || tcp != (calls == 2) || !proxy || addr != "remote:53" {
+					t.Fatal("unexpected path or retry")
+				}
+				msg := routeQuery("proxy.test.", dnsmessage.TypeA)
+				msg.Response = true
+				msg.Truncated = !tcp
+				msg.Answers = []dnsmessage.Resource{routeRecord("proxy.test.", &dnsmessage.AResource{A: ip.As4()})}
+				if !tcp {
+					switch fault {
+					case "udp-id":
+						msg.ID++
+					case "udp-name":
+						msg.Questions[0].Name = dnsmessage.MustNewName("wrong.test.")
+					case "udp-extra-question":
+						msg.Questions = append(msg.Questions, msg.Questions[0])
+					case "udp-incomplete-question":
+						return routePack(t, msg)[:len(req)-1], nil
+					}
+				} else {
+					switch fault {
+					case "tcp-id":
+						msg.ID++
+					case "tcp-type":
+						msg.Questions[0].Type = dnsmessage.TypeAAAA
+					case "tcp-error":
+						return nil, errors.New("TCP connection failed")
+					case "tcp-truncated":
+						msg.Truncated = true
+					}
+				}
+				return routePack(t, msg), nil
+			}}
+			wantCalls := 1
+			if fault[:3] == "tcp" {
+				wantCalls = 2
+			}
+			var got dnsmessage.Message
+			if got.Unpack(d.reply(context.Background(), req)) != nil || got.RCode != dnsmessage.RCodeServerFailure ||
+				calls != wantCalls || r.useProxy(ip) {
+				t.Fatal("invalid response accepted or learned, or wrong retry count")
+			}
+		})
 	}
 }

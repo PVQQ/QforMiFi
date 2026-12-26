@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"time"
@@ -69,9 +71,13 @@ func (e *engine) DispatchLink(ctx context.Context, dst xnet.Destination, link *b
 
 // Use an explicit route for each upstream. Do not apply the IP lists to the
 // resolver address or fall back to the carrier if the remote lookup fails.
-func (e *engine) exchange(ctx context.Context, viaProxy bool, addr string, msg []byte) ([]byte, error) {
+func (e *engine) exchange(ctx context.Context, viaProxy bool, addr string, msg []byte, tcp bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	network := "udp"
+	if tcp {
+		network = "tcp"
+	}
 	var conn net.Conn
 	if viaProxy {
 		ap, err := netip.ParseAddrPort(addr)
@@ -79,14 +85,21 @@ func (e *engine) exchange(ctx context.Context, viaProxy bool, addr string, msg [
 			return nil, err
 		}
 		dst := xnet.UDPDestination(xnet.IPAddress(ap.Addr().AsSlice()), xnet.Port(ap.Port()))
+		if tcp {
+			dst.Network = xnet.Network_TCP
+		}
 		ctx = xruntime.ContextWithInstance(ctx, e.server)
 		link, err := e.DefaultDispatcher.Dispatch(force(ctx, true), dst)
 		if err != nil {
 			return nil, err
 		}
-		conn = cnc.NewConnection(cnc.ConnectionInputMulti(link.Writer), cnc.ConnectionOutputMultiUDP(link.Reader))
+		reader := cnc.ConnectionOutputMultiUDP(link.Reader)
+		if tcp {
+			reader = cnc.ConnectionOutputMulti(link.Reader)
+		}
+		conn = cnc.NewConnection(cnc.ConnectionInputMulti(link.Writer), reader)
 	} else {
-		c, err := (&net.Dialer{}).DialContext(ctx, "udp", addr)
+		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
@@ -99,10 +112,28 @@ func (e *engine) exchange(ctx context.Context, viaProxy bool, addr string, msg [
 			conn.Close()
 		}
 	}()
-	if _, err := conn.Write(msg); err != nil {
-		return nil, err
+	if tcp {
+		msg = append(binary.BigEndian.AppendUint16(nil, uint16(len(msg))), msg...)
 	}
-	answer := make([]byte, 4096)
+	if n, err := conn.Write(msg); err != nil {
+		return nil, err
+	} else if n != len(msg) {
+		return nil, io.ErrShortWrite
+	}
+	if tcp {
+		var size [2]byte
+		if _, err := io.ReadFull(conn, size[:]); err != nil {
+			return nil, err
+		}
+		n := binary.BigEndian.Uint16(size[:])
+		if n < 12 || n > maxDNSSize {
+			return nil, errors.New("invalid DNS response size")
+		}
+		answer := make([]byte, n)
+		_, err := io.ReadFull(conn, answer)
+		return answer, err
+	}
+	answer := make([]byte, maxDNSSize+1)
 	n, err := conn.Read(answer)
 	return answer[:n], err
 }

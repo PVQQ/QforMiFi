@@ -308,6 +308,12 @@ put_back() {
     for f in *; do
         [ ! -f "$f" ] || [ -e "$old/base/$f" ] || rm -f "$base/$f"
     done
+    # An older updater cannot clean up a client it has never shipped.
+    for client in sslocal xray; do
+        if [ ! -f "$old/base/$client.gz" ] && [ -f "$client.gz" ]; then
+            rm -f "/run/qfort9/$client" "/run/qfort9/$client.sum" "/run/qfort9/$client.new"
+        fi
+    done
     cd "$old"/base && put || bad=1
     # "check" unpacks the previous engine, also if the proxy never stopped.
     if [ -n "$running" ]; then $base/qfort9 check && $base/qfort9 start || bad=1; fi

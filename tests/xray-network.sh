@@ -68,6 +68,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$name" -addext "sub
 ip netns exec srv openssl s_server -accept 127.0.0.1:9443 -www -quiet -tls1_3 -groups X25519 \
     -alpn h2,http/1.1 -cert "$tmp/cert" -key "$tmp/key" >"$tmp/target.log" 2>&1 &
 ip netns exec net python3 xray-net.py https "$tmp/cert" "$tmp/key" &
+# Xray's server blocks documentation ranges by default. Allow only the
+# simulated web subnets in this isolated namespace.
 cat >"$tmp/server.json" <<JSON
 {
   "log":{"loglevel":"warning"},
@@ -78,7 +80,9 @@ cat >"$tmp/server.json" <<JSON
       "target":"127.0.0.1:9443","privateKey":"$private","serverNames":["$name"],"shortIds":["$sid"]
     }}
   }],
-  "outbounds":[{"protocol":"freedom"}]
+  "outbounds":[{"protocol":"freedom","settings":{"firewall":[
+    {"action":"allow","ip":["203.0.113.0/24","2001:db8:3::/64"]}
+  ]}}]
 }
 JSON
 ip netns exec srv "$tmp/server" run -test -c "$tmp/server.json"
@@ -148,6 +152,22 @@ test_t9() {
     soon 'UDP recovery restores IPv6' proxy 25 mode6
     is 'no restart across IPv6 mode changes' "$(pid xray)" "$old"
 
+    part 'server outage never reroutes a learned proxy address or DNS query'
+    ip netns exec t9 iptables -I OUTPUT -d "$srv" -p tcp --dport 8443 -j REJECT
+    # Block the backend even for established connections.
+    for proto in tcp udp; do
+        result=$(dev "$proto" 203.0.113.83)
+        case "$result" in
+            failed*|nothing) is "no $proto fallback" blocked blocked ;;
+            *) is "no $proto fallback" "$result" blocked ;;
+        esac
+    done
+    dev dns open.spotify.com A >/dev/null
+    is 'failed lookup never goes to carrier' "$(count grep -c '^carrier open.spotify.com[.]$' "$tmp/dns.log")" 0
+    is 'unrelated direct traffic remains available' "$(dev tcp 203.0.113.81)" "$t9"
+    ip netns exec t9 iptables -D OUTPUT -d "$srv" -p tcp --dport 8443 -j REJECT
+    soon 'proxy recovers without direct fallback' "$srv" 20 dev tcp 203.0.113.83
+
     part 'VLESS upgrade preserves settings and lists'
     echo direct.test >>"$base/direct.txt"
     echo 203.0.113.82 >>"$base/proxy.txt"
@@ -171,6 +191,7 @@ test_t9() {
     if install_link "$ss"; then echo 'broken engine installed'; exit 1; fi
     mv "$tmp/good.gz" "$pack/qfort9/sslocal.gz"
     cmp "$tmp/settings.conf" "$base/settings.conf"
+    is 'no unused client left in RAM' "$(find "$run" -name 'sslocal*')" ''
     check_engine xray
     check_client
 

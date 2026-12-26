@@ -98,7 +98,13 @@ fi
 
 # ---------- the main script ----------
 
-mkdir $base; cp "$pack"/qfort9/* $base/; rm -f "$base"/xray.gz "$base"/LICENSE.Xray "$base"/LICENSES.xray.gz
+# Simulate the installed Shadowsocks profile. Both client archives cannot
+# coexist on the T9 partition, even temporarily.
+mkdir $base || exit 1
+for f in "$pack"/qfort9/*; do
+    case ${f##*/} in xray.gz|LICENSE.Xray|LICENSES.xray.gz) continue ;; esac
+    cp "$f" "$base/" || exit 1
+done
 sleep 1
 is 'direct before we start' "$(dev tcp 203.0.113.81)" $t9
 is 'needs a server' "$(q start 2>&1 | grep -c 'fill in SERVER')" 1

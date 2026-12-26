@@ -219,7 +219,7 @@ func (r *routes) learn(msg *dnsmessage.Message, proxy bool) bool {
 	return true
 }
 
-type dnsExchange func(context.Context, bool, string, []byte) ([]byte, error)
+type dnsExchange func(context.Context, bool, string, []byte, bool) ([]byte, error)
 
 type dnsForwarder struct {
 	routes         *routes
@@ -241,15 +241,31 @@ func (d dnsForwarder) reply(ctx context.Context, packet []byte) []byte {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	raw, err := d.exchange(ctx, proxy, addr, packet)
-	if err == nil && len(raw) <= maxDNSSize && res.Unpack(raw) == nil &&
-		res.Response && res.OpCode == req.OpCode && res.ID == req.ID && len(res.Questions) == 1 {
-		a := res.Questions[0]
-		if a.Type == q.Type && a.Class == q.Class && strings.EqualFold(a.Name.String(), q.Name.String()) &&
-			d.routes.learn(&res, proxy) {
+	// A truncated UDP reply may end mid-record. Validate the header and
+	// complete question before retrying once on the same path over TCP.
+	for _, tcp := range []bool{false, true} {
+		raw, err := d.exchange(ctx, proxy, addr, packet, tcp)
+		if err != nil || len(raw) > maxDNSSize {
+			break
+		}
+		var parser dnsmessage.Parser
+		h, err := parser.Start(raw)
+		if err != nil || !h.Response || h.OpCode != req.OpCode || h.ID != req.ID {
+			break
+		}
+		a, err := parser.Question()
+		if err != nil || a.Type != q.Type || a.Class != q.Class ||
+			!strings.EqualFold(a.Name.String(), q.Name.String()) || parser.SkipQuestion() != dnsmessage.ErrSectionDone {
+			break
+		}
+		if h.Truncated {
+			continue
+		}
+		if res.Unpack(raw) == nil && d.routes.learn(&res, proxy) {
 			// Keep the wire representation, including EDNS and unknown records.
 			return raw
 		}
+		break
 	}
 	// No second query to a different upstream, even on failure.
 	fail := dnsmessage.Message{
@@ -259,7 +275,7 @@ func (d dnsForwarder) reply(ctx context.Context, packet []byte) []byte {
 		},
 		Questions: req.Questions,
 	}
-	raw, _ = fail.Pack()
+	raw, _ := fail.Pack()
 	return raw
 }
 
@@ -294,7 +310,7 @@ func (d dnsForwarder) serveTCP(ctx context.Context, conn net.Conn) {
 
 // Listen behind dnsmasq. Use separate worker limits so TCP clients holding
 // idle connections cannot starve UDP or create unbounded outbound sessions.
-func (r *routes) serveDNS(listen, directDNS, remoteDNS string, exchange func(context.Context, bool, string, []byte) ([]byte, error)) (func(), error) {
+func (r *routes) serveDNS(listen, directDNS, remoteDNS string, exchange func(context.Context, bool, string, []byte, bool) ([]byte, error)) (func(), error) {
 	udp, err := net.ListenPacket("udp", listen)
 	if err != nil {
 		return nil, err
