@@ -10,9 +10,10 @@ sha=d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 cc=arm-linux-gnueabihf-gcc
 (
     cd "$work"
-    if [ ! -f "$file" ]; then
-        curl --retry 3 -fsSL "https://musl.libc.org/releases/$file" -o "$file"
-    fi
+    for url in https://sources.buildroot.net/musl https://sources.openwrt.org https://musl.libc.org/releases; do
+        if echo "$sha  $file" | sha256sum -c - >/dev/null 2>&1; then break; fi
+        curl --connect-timeout 10 --max-time 25 -fsSL "$url/$file" -o "$file" || continue
+    done
     echo "$sha  $file" | sha256sum -c -
     tar xzf "$file"
     cd musl-1.2.6
