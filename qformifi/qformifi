@@ -1021,7 +1021,7 @@ purge() {
     rm -rf /data/qformifi || die "could not delete /data/qformifi"
     # A power interruption or SIGKILL can interrupt a private settings read.
     for copy in "$run"/settings.[0-9]*; do
-        case "${copy##*.}" in *[!0-9]*) continue ;; esac
+        case "${copy#"$run"/settings.}" in ''|*[!0-9]*) continue ;; esac
         rm -f "$copy" || die "cannot delete temporary settings"
     done
     unlock
