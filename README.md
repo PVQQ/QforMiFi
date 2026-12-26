@@ -120,7 +120,6 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2
 | Task | What to expect |
 |---|---|
 | Check the connection | View client memory, firewall, IPv6 fallback reason, recent LAN clients and estimated traffic. Diagnostics check local services, DNS and the server TCP port when tools are available. Export a filtered event summary without raw logs. |
-| Check a T9 IMEI | Open **Tools → IMEI and firmware → Read from T9**. On HTTP or HTTPS, select **Show full IMEI** to see all digits for 20 seconds. [Firmware support and privacy](docs/access.md#imei) |
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |

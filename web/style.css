@@ -199,9 +199,6 @@ nav button[aria-current=true],.scopes button[aria-pressed=true] { color:var(--gr
 #nodes .bar,#stats .bar { justify-content:space-between }
 #stats { gap:16px; grid-template-columns:minmax(0,1fr) }
 #stats h2,#tools h2 { font-size:18px }
-#imeiHelp { margin-top:20px }
-#imeiHelp p { margin-bottom:6px }
-#imeiHelp .actions { margin-top:10px }
 #live { color:var(--green); font-size:13px; font-weight:600 }
 #speed { display:flex; gap:15px; margin-top:15px; font-weight:650; font-size:clamp(15px,2vw,21px); letter-spacing:-.03em }
 #speed span { display:block; color:var(--muted); font-size:12px; font-weight:500; letter-spacing:0 }
