@@ -14,7 +14,7 @@ base=${MIFI_BASE:-/data/qformifi}
 run=${MIFI_RUN:-/run/qformifi}
 init=/etc/init.d/qformifi
 
-version=v1.4.2
+version=v1.4.3
 auto_interval=60
 port=60080          # transparent proxy
 dns_port=60053      # DNS for clients

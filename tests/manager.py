@@ -64,7 +64,7 @@ class Transport(unittest.TestCase):
         for model in manage.MODELS:
             for engine in ['xray', 'sslocal']:
                 raw = f'''model={model}
-version=v1.4.2
+version=v1.4.3
 boot=manual
 lan=br0
 engine={engine}

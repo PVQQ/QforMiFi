@@ -4,7 +4,7 @@
 # sh install.sh [--local] [--check] [--stdin | 'ss://...' | 'vless://...']
 # sh install.sh [--local] --wizard
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;

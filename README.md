@@ -34,14 +34,14 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 ## Install
 
-**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
+**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
 
 **First installation** · Join the main Wi-Fi and check direct LTE access. All six models use `/data/qformifi` and `/run/qformifi`. To upgrade from v1.3.0 or v1.4.0, run `/data/qformifi/qformifi update` in a trusted hotspot shell. Your settings and existing Web password stay in place. New Web logins start with `admin`. For earlier layouts, use the original uninstaller first.
 
 ### Guided setup
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh
 sh install.sh --wizard
 ```
 
@@ -61,7 +61,7 @@ The estimate uses `MemAvailable` where possible and approximates it on older ker
 Skip this section if the wizard succeeded. Replace `t10` with your [model value](#models-and-protocols).
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -96,7 +96,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 If an older updater cannot download the release, check the clock and network. For missing roots, connect a Mac or Linux computer to the hotspot’s main Wi-Fi and run the following once in an empty directory. Enter the hotspot’s root SSH password when prompted. Future updates can use the dashboard.
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh &&
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh &&
   sh install.sh --keep
 ```
 
@@ -233,16 +233,16 @@ A failed update attempts to restore the previous files, service and startup stat
 
 ## Offline installation and rollback
 
-If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
+If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
 
 Before reverting to v1.3.0, save a backup and run `/data/qformifi/qformifi web off` on the hotspot. The older release has no on-device manager and cannot restore a server library.
 
-Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.4.2, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.4.3, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.4.2
+cd QforMiFi-v1.4.3
 ```
 
 Run the wizard or manual steps above. To reinstall a known good build with the same layout, verify its own archive and use its installer. Keep private copies of the settings and lists. A checksum detects damaged downloads but cannot independently authenticate the publisher.

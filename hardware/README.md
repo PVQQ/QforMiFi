@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Installation](../README.md) · [Device versions](../docs/hotspots.md) · [Data](devices.json)
 
-**The initial v1.4.2 database contains zero physical reports.** Simulation covers Shadowsocks (`ss`), Xray with VLESS + REALITY + Vision (`xray`) and automatic IPv6 on all six profiles. A physical report describes one model, build, release and client. Counts include failed installations. They do not establish a success rate or certify other firmware.
+**The initial v1.4.3 database contains zero physical reports.** Simulation covers Shadowsocks (`ss`), Xray with VLESS + REALITY + Vision (`xray`) and automatic IPv6 on all six profiles. A physical report describes one model, build, release and client. Counts include failed installations. They do not establish a success rate or certify other firmware.
 
 **Phone check.** Verify the certificate and sign in on the main Wi-Fi. Test reopening the page with the proxy stopped, LTE disconnected and after a reboot. In manual mode run `web on` first. Check the traffic and recent devices sections. Keep the IMEI, addresses, device lists, passwords, fingerprints and backups private. The report tool records only its listed checks.
 
@@ -51,7 +51,7 @@ For optional `--download-mbps`, measure a proxied TCP download from a Wi-Fi clie
 printf 'Public firmware build? '
 read -r firmware
 python3 tools/hardware.py record --physical --model t9 --firmware "$firmware" \
-  --version v1.4.2 --engine ss --layout layout.txt --pass install tcp > report.json &&
+  --version v1.4.3 --engine ss --layout layout.txt --pass install tcp > report.json &&
 python3 tools/hardware.py check report.json
 ```
 

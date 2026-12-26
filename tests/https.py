@@ -20,7 +20,7 @@ HOST = '127.0.0.1'
 API = r"""#!/bin/sh
 set -eu
 case "$1" in
-    status) printf 'model=t9\nversion=v1.4.2\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
+    status) printf 'model=t9\nversion=v1.4.3\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
     stats) printf 'rxRate=100\ntxRate=0\nmonth=unknown\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     node) read -r id; test "$id" = 1 && echo 'ss://YWVzLTI1Ni1nY206a2V5@192.0.2.10:8388' ;;
@@ -214,7 +214,7 @@ def browser_test(origin, password, run):
         mobile.locator('#login button').click()
         mobile.locator('#home').wait_for(state='visible', timeout=12000)
         assert mobile.locator('#model').text_content() == 'Franklin T9'
-        assert mobile.locator('#version').text_content() == 'v1.4.2'
+        assert mobile.locator('#version').text_content() == 'v1.4.3'
         expect(mobile.locator('header #local + #version')).to_be_visible()
         mobile.locator('#update').click()
         assert not (run / 'updated').exists()

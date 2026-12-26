@@ -17,7 +17,7 @@ call = client.request
 password = secrets.token_hex(12).encode()
 call('password', b'admin\n' + password)
 client.login(password)
-assert b'version=v1.4.1\n' in call('status')
+assert b'version=v1.4.2\n' in call('status')
 nodes, rules = call('nodes'), call('rules')
 # The old dashboard cannot read individual links. Compare with the original
 # installation fixture only after the new service has restarted.

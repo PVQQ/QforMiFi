@@ -20,10 +20,10 @@ if [ ! -x "$SS/sslocal" ]; then
     mkdir -p "$SS"; tar -xJf "$tmp/$file" -C "$SS" sslocal ssserver
 fi
 
-# Test the actual updater already installed on v1.4.1. Only the URL is
+# Test the actual updater already installed on v1.4.2. Only the URL is
 # redirected to the release mirror inside the throwaway network.
-curl --retry 3 -fsSL -o "$tmp/previous.sh" "https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh" || exit 1
-echo "50e254df99053823588240725c0d661768e25ea67885ddb0ed891211fe99299c  $tmp/previous.sh" | sha256sum -c - || exit 1
+curl --retry 3 -fsSL -o "$tmp/previous.sh" "https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh" || exit 1
+echo "a6afee84a2fe068ab3ba5b2633b7200facb475d4c95276c2732041fa0670c1b3  $tmp/previous.sh" | sha256sum -c - || exit 1
 
 # ---------- the network ----------
 #   dev (a phone) --- t9 (bridge0, rmnet0) --- net (carrier and web sites) --- srv (Shadowsocks)
@@ -453,10 +453,10 @@ is 'phone login, encrypted backup, stop, restore and resume' $? 0
 on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo && exec /data/qformifi/qformifi web http' sh "$tmp/cpuinfo" >"$tmp/http"
 is 'T9 explicit HTTP mode' "$(grep -c '^QforMiFi Web: http://192.168.0.1:' "$tmp/http")" 1
 is 'T9 self-contained HTTP dashboard' "$(ip netns exec dev curl -fsS --max-time 10 "$(cat "$run/web.url")" | grep -c '<html data-hotspot')" 1
-part 'authenticated HTTP update from v1.4.1, manager reload and sign-in'
+part 'authenticated HTTP update from v1.4.2, manager reload and sign-in'
 (cd "$tmp/web" && cp QforMiFi.tar.gz QforMiFi-ss.tar.gz && sha256sum QforMiFi-ss.tar.gz >SHA256SUMS)
 sed 's|https://github.com/PVQQ/QforMiFi/releases/latest/download|http://203.0.113.90:8000|' "$tmp/previous.sh" >"$base/update.sh"
-sed -i 's/^version=.*/version=v1.4.1/' "$base/qformifi"
+sed -i 's/^version=.*/version=v1.4.2/' "$base/qformifi"
 echo previous >"$run/web.sum"
 TEST_NODE="$link" ip netns exec dev python3 http-update.py "$run" "$(sh "$pack/qformifi/qformifi" version)"
 is 'HTTP Update keeps the address, password, nodes and rules' $? 0
