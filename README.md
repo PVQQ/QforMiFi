@@ -21,7 +21,7 @@ QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. By
 
 - Confirm you have authorized root SSH or a local root shell on your device. A web login alone is insufficient. With web access only, try a [downstream router](docs/hotspots.md#lte).
 - Enable TCP and UDP on a plain Shadowsocks server and copy its `ss://` link. Use `chacha20-ietf-poly1305` if you are setting up a new server.
-- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054, 60055 and 60080 available. QforMiFi manages table 233 exclusively while running.
+- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. All modes require IPv6 REJECT and readable `ip -6 rule` output. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054, 60055 and 60080 available. QforMiFi manages table 233 exclusively while running.
 - Run `df -h /data /run /` and `free` on the hotspot. Allow at least 5 MiB free on /data for a fresh install. The compressed executable alone is 4.35 MiB. Keep room on / for startup files and in RAM for /run, including the extracted program and an update backup. Use the computer installer if RAM is tight.
 
 **Test coverage.** CI uses a simulated hotspot with an 8,300 KiB data partition and an x86-64 proxy. CI also runs the bundled ARM executable in TCP and UDP tunnel mode under QEMU (Cortex-A7) and compares it byte for byte with the pinned upstream build. No specific firmware revision, minimum RAM or sustained throughput has been verified on hardware.
@@ -87,7 +87,7 @@ The installer reads SERVER, PORT, METHOD and PASSWORD from the link. It accepts 
 /data/qfort9/qformifi status
 ```
 
-- `IPv6 auto -> block` is the starting state. IPv4 routing continues. IPv6 needs kernel support for TPROXY and policy routing, a public IPv6 address on the LAN and an IPv6 default route.
+- `IPv6 auto -> block` is the starting state. IPv4 routing continues. IPv6 needs kernel support for TPROXY and policy routing, a public IPv6 address on the LAN and an IPv6 default route. If the IPv6 listener was unavailable at startup, restart QforMiFi once the firmware is ready.
 - `IPv6 auto -> proxy` means the checks passed. Both direct and proxied traffic follow your lists and `DEFAULT`. A firewall rule blocks IPv6 packets that would bypass the proxy via `FORWARD`. Failed checks return IPv6 to `block`. Successful retries restore routing automatically.
 
 When prerequisites are met, about once a minute the hotspot asks Cloudflare at `[2606:4700:4700::1111]:53` for the A record of `one.one.one.one` over TCP and UDP. It checks the direct path first, then a temporary Shadowsocks tunnel on `127.0.0.1:60055` through your configured server. The probe sends no client domain names. A network that blocks these queries can keep IPv6 in `block` even if other IPv6 sites work. Choose a fixed mode to disable probing.

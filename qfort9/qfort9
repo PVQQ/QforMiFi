@@ -362,7 +362,14 @@ fw_up() {
 
 # Repair one of our chains and the jump to it. Leave it alone if it is good,
 # because filling it leaves a short gap. Usage: repair TOOL TABLE CHAIN OUR_CHAIN
-repair() { has "$@" || { fill "$1" "$2" "$4" && hook "$@"; }; }
+repair() {
+    if content_ok "$1" "$2" "$4"; then
+        first_hook "$@" && return 0
+    else
+        fill "$1" "$2" "$4" || return 1
+    fi
+    hook "$@"
+}
 
 fw4_up() {
     route_up -4 0.0.0.0/0 || return 1
@@ -423,10 +430,9 @@ fw_down() {
 
 # Is our chain the first to get the traffic, with exactly the rules it should have?
 # Usage: has TOOL TABLE CHAIN OUR_CHAIN
-has() {
-    [ "$(rules "$1" "$2" "$3" | head -n 1)" = "$(jump "$3" "$4")" ] &&
-    [ "$(wanted "$1" "$4"; rules "$1" "$2" "$4")" = "$(cat "$run/$1.$4" 2>/dev/null)" ]
-}
+first_hook() { [ "$(rules "$1" "$2" "$3" | head -n 1)" = "$(jump "$3" "$4")" ]; }
+content_ok() { [ "$(wanted "$1" "$3"; rules "$1" "$2" "$3")" = "$(cat "$run/$1.$3" 2>/dev/null)" ]; }
+has() { first_hook "$@" && content_ok "$1" "$2" "$4"; }
 
 routed() { has_rule "$1" && has_route "$1"; }
 
@@ -531,6 +537,9 @@ init6() {
     probe_pid='' next6=0 path6='' reported6=''
     forget ipv6.state
     fw6_up || say "could not set initial IPv6 guard"
+}
+
+prepare6() {
     ip -6 addr show dev lo 2>/dev/null | grep -q 'inet6 ::1/' || return
     (test_chain ip6tables mangle T9_PROXY) 2>/dev/null || return
     if gzip -dc "$base/probe6.gz" >"$run/probe6.new" &&
@@ -632,6 +641,7 @@ main() {
                 kill $ss $dm 2>/dev/null
                 if [ -n "$ss$dm" ]; then wait $ss $dm 2>/dev/null; fi
                 ss='' dm=''
+                if [ "$IPV6" = auto ] && [ "$listener6" = no ]; then prepare6; fi
                 write_config "$now"
             fi
             if [ "$IPV6" = auto ]; then
@@ -651,13 +661,12 @@ main() {
             fi
             if ! alive "$ss"; then
                 [ -z "$ss" ] || say "sslocal stopped, starting it again"
-                previous=$ss
                 "$run/sslocal" -c "$run/config.json" &
                 ss=$!
                 echo $ss >"$run/sslocal.pid"
                 # A firmware can have the iptables target but lack working
                 # IPv6 sockets. Retry once without the optional listener.
-                if [ -z "$previous" ] && [ "$listener6" = yes ]; then
+                if [ "$listener6" = yes ]; then
                     sleep 1
                     if ! alive "$ss"; then
                         cancel6

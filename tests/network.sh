@@ -167,6 +167,17 @@ check_fallback 'loss of the carrier IPv6 default route'
 ip -n t9 -6 route add default via 2001:db8:b::1 || exit 1
 check_recovery 'carrier recovery'
 
+part 'stop in the middle of an automatic IPv6 probe'
+ip netns exec srv ip6tables -A OUTPUT -p tcp --dport 53 -j DROP || exit 1
+probe_running() { pgrep -f "^$run/sslocal -c $run/probe6.json" >/dev/null && echo yes; }
+soon 'a temporary tunnel is active' yes 15 probe_running
+q stop
+ip netns exec srv ip6tables -D OUTPUT -p tcp --dport 53 -j DROP || exit 1
+soon 'stop closes the temporary tunnel' '' 5 probe_running
+is 'stop leaves no probe process' "$(pgrep -fc "^$run/probe6 ")" 0
+is 'stop clears probe files' "$(find "$run" -name 'probe6.pid' -o -name 'probe6.json' -o -name 'ipv6.state')" ''
+is 'stop clears automatic rules and routing' "$(state | grep -cE 'T9_|233')" 0
+
 for mode in block proxy; do
     part "everything through the server, IPv6: $mode"
     set_to IPV6 $mode; q restart; : >"$tmp/dns.log"

@@ -326,7 +326,9 @@ main() {
             exit 0
         fi
     fi
-    gzip -t "$src/qfort9/sslocal.gz" && gzip -t "$src/qfort9/probe6.gz" || die "the files are damaged. Download them again."
+    for file in sslocal.gz probe6.gz; do
+        gzip -t "$src/qfort9/$file" || die "the files are damaged. Download them again."
+    done
     for f in qfort9 qformifi device.sh settings.conf proxy.txt direct.txt sslocal.gz probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community LICENSE.shadowsocks-rust; do
         cp "$src/qfort9/$f" "$tmp/qfort9/" || die "cannot copy $f"
     done
