@@ -48,6 +48,7 @@ Check [the version page for your model](access.md). On a T9, record **Model**, *
 | `R717F21.FR.100`, `R717F21.FR.823` | Examples in T-Mobile's T9 manual. They do not establish the latest build. |
 | `891` (also `0891`), `1311`, `2602` | Community shorthand for R717 software versions. Some users report losing service after a downgrade. No universal downgrade path is confirmed. |
 | `R717F21.FR.2602`, `R717F21.FR.M2602`, `R717F21.FR.A2602` | Software, firmware and web app on a single T9, respectively. Keep all prefixes and letters. |
+| `RT410F21.FR.1792`, `RT410F21.FR.M1792`, `RT410F21.FR.A1792` | Sample software, firmware and web app versions in the [T10 guide, p. 42](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42). Do not use the T10 example to choose A10 firmware. |
 | `v1.1.0` | QforMiFi application version. Run `/data/qfort9/qformifi version`. The existing directory and `/data/qfort9/qfort9` command remain available. |
 | `v1.0.0` | Original QforT9 for **R717 only**. Use `/data/qfort9/qfort9 version`. Its installer accepts the MDM9207 chip name as a hint for local execution. Never use that to identify a different model. |
 

@@ -48,6 +48,7 @@ MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 sh install.sh --check
 | `R717F21.FR.100`、`R717F21.FR.823` | T-Mobile 的 T9 手册示例，不能据此判断最新版。 |
 | `891`（也写作 `0891`）、`1311`、`2602` | 社区常用的 R717 软件版本尾号。有人报告降级后失去蜂窝服务，尚无已确认的通用降级路径。 |
 | `R717F21.FR.2602`、`R717F21.FR.M2602`、`R717F21.FR.A2602` | 同一台 T9 的软件、固件和网页应用可能分别显示这些版本。请保留全部前缀和字母。 |
+| `RT410F21.FR.1792`、`RT410F21.FR.M1792`、`RT410F21.FR.A1792` | [T10 手册第 42 页](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42)中的软件、固件和网页版本示例。不能据此给 A10 选固件。 |
 | `v1.1.0` | QforMiFi 应用版本。在热点上运行 `/data/qfort9/qformifi version` 查看。保留原目录和旧命令 `/data/qfort9/qfort9`。 |
 | `v1.0.0` | 旧版 QforT9，**仅适用于 R717**。用 `/data/qfort9/qfort9 version` 查看。旧安装器会根据 MDM9207 判断是否在热点本机运行，无法用它识别其他机型。 |
 

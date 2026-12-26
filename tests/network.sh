@@ -70,6 +70,29 @@ mkdir -p /data "$tmp/web"; cp -R "$repo" "$tmp/pack"; pack=$tmp/pack; rm -rf "$p
 gzip -9c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"
 mount -t tmpfs -o size=8300k data /data       # the T9 has 8.1 MB
 
+# Run the shipped ARM executable in user-mode emulation. Forward TCP and
+# UDP through the same isolated x86 server and compare the observed source.
+# The full transparent-proxy tests below use the native executable.
+if [ "${ARM_SMOKE:-}" = yes ]; then
+    part 'bundled ARMv7 proxy on an emulated Cortex-A7'
+    gzip -dc "$repo/qfort9/sslocal.gz" >"$tmp/arm-client" || exit 1
+    chmod 700 "$tmp/arm-client"
+    qemu-arm -cpu cortex-a7 "$tmp/arm-client" --version || exit 1
+    for pair in tcp:80 udp:443; do
+        protocol=${pair%:*}
+        port=${pair#*:}
+        ip netns exec t9 qemu-arm -cpu cortex-a7 "$tmp/arm-client" --protocol tunnel \
+            -b "192.168.0.1:$port" -f "203.0.113.81:$port" -s "$srv:8388" \
+            -k "$password" -m chacha20-ietf-poly1305 -U >"$tmp/arm.log" 2>&1 &
+        arm_pid=$!
+        sleep 2
+        soon "ARM $protocol traffic exits through the server" "$srv" 3 dev "$protocol" 192.168.0.1
+        kill "$arm_pid" 2>/dev/null
+        wait "$arm_pid" 2>/dev/null
+        if [ "$bad" != 0 ]; then cat "$tmp/arm.log"; exit 1; fi
+    done
+fi
+
 # ---------- the main script ----------
 
 mkdir $base; cp "$pack"/qfort9/* $base/
