@@ -1,7 +1,7 @@
 #!/bin/sh
-# QforMiFi: transparent Shadowsocks proxy for Linux LTE hotspots.
-# Hotspot clients -> iptables TPROXY -> sslocal -> your server.
-# While the rules are set, traffic is dropped if sslocal is down.
+# QforMiFi: transparent proxy for Linux LTE hotspots.
+# Hotspot clients -> iptables TPROXY -> sslocal or Xray -> your server.
+# While the rules are set, traffic is dropped if the client is down.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 # Use the plain system resolver to find the server. The built-in one can miss a
@@ -14,11 +14,11 @@ base=${T9_BASE:-/data/qfort9}
 run=${T9_RUN:-/run/qfort9}
 init=/etc/init.d/qfort9
 
-version=v1.1.1
+version=v1.2.0
 auto_interval=60
-port=60080          # sslocal, transparent proxy
+port=60080          # transparent proxy
 dns_port=60053      # DNS for clients
-help_port=60054     # DNS between dnsmasq and sslocal
+help_port=60054     # DNS between dnsmasq and the proxy
 mark=0x1000000
 table=233
 prio=100
@@ -36,6 +36,7 @@ forget() { for n in "$@"; do rm -f "${run:?}/${n:?}"; done; }
 
 load() {
     SERVER='' PORT='' PASSWORD='' METHOD='' DEFAULT='' IPV6='' DNS='' LAN=''
+    SNI='' PUBLIC_KEY='' SHORT_ID='' FINGERPRINT='' engine=sslocal
     [ -r "$base/settings.conf" ] || die "settings.conf is missing"
     # Editors on Windows add carriage returns, which would end up in the values.
     tr -d '\r' <"$base/settings.conf" >"$run/settings" || die "cannot write to $run"
@@ -55,6 +56,17 @@ load() {
         *) valid "$SERVER" ;;
     esac || die "SERVER must be a plain domain or IP address"
     case "$METHOD" in ''|*[!a-z0-9-]*) die "METHOD is not valid";; esac
+    if [ "$METHOD" = vless ]; then
+        engine=xray
+        case "$PASSWORD" in *[!a-fA-F0-9-]*) die "invalid VLESS UUID";; esac
+        case "$SNI" in ''|*[!a-zA-Z0-9.-]*) die "invalid REALITY server name";; esac
+        case "$PUBLIC_KEY" in ''|*[!a-zA-Z0-9_-]*) die "invalid REALITY public key";; esac
+        case "$SHORT_ID" in *[!a-fA-F0-9]*) die "invalid REALITY short ID";; esac
+        case "$FINGERPRINT" in
+            chrome|firefox|safari|ios|android|edge|360|qq|random|randomized) ;;
+            *) die "unsupported REALITY fingerprint" ;;
+        esac
+    fi
     valid "$DNS" || die "DNS must be an IP address"
     case "$LAN" in ''|*[!A-Za-z0-9._-]*) die "LAN is not valid";; esac
 }
@@ -123,6 +135,33 @@ check_lists() {
     done
 }
 
+# All fields are checked before use. Never put credentials on the command line.
+write_xray() {
+    cat >"$run/dnsmasq.conf" <<EOF
+bind-interfaces
+no-resolv
+no-hosts
+user=root
+listen-address=$lan
+port=$dns_port
+server=127.0.0.1#$help_port
+cache-size=0
+max-ttl=60
+EOF
+    endpoint=$(cat <<EOF
+"server":"$SERVER","port":$PORT,"uuid":"$PASSWORD","sni":"$SNI",
+"publicKey":"$PUBLIC_KEY","shortId":"$SHORT_ID","fingerprint":"$FINGERPRINT"
+EOF
+)
+    use6=false
+    if [ "$IPV6" = proxy ] || [ "${listener6:-}" = yes ]; then use6=true; fi
+    if [ "${listener6:-}" = yes ]; then
+        printf '{%s,"probe":true}\n' "$endpoint" >"$run/probe6.json"
+    fi
+    printf '{%s,"ipv6":%s,"lan":"%s","dns":"%s","acl":"%s/rules.acl"}\n' \
+        "$endpoint" "$use6" "$lan" "$DNS" "$run" >"$run/config.json"
+}
+
 write_config() {
     lan=$1
     {
@@ -134,6 +173,8 @@ write_config() {
         addresses proxy.txt
         domains proxy.txt | sed 's/^/||/'
     } >"$run/rules.acl"
+
+    if [ "$engine" = xray ]; then write_xray; return; fi
 
     # sslocal asks both DNS servers about names without a rule, so on its own it
     # would show every name to both. A dnsmasq keeps them apart.
@@ -511,16 +552,34 @@ lock() {
 }
 unlock() { rm -f "${run:?}/lock/owner.pid"; rmdir "$run/lock" 2>/dev/null; }
 
-# Unpack sslocal into memory, again if the package has changed.
+# Only the selected engine is unpacked into the private run directory.
 prepare() {
-    sum=$(md5sum <"$base/sslocal.gz" 2>/dev/null)
-    if [ ! -x "$run/sslocal" ] || [ -z "$sum" ] || [ "$sum" != "$(cat "$run/sslocal.sum" 2>/dev/null)" ]; then
-        gzip -dc "$base/sslocal.gz" >"$run/sslocal.new" || { forget sslocal.new; die "sslocal.gz is damaged, or memory is full"; }
-        chmod 700 "$run/sslocal.new"
-        "$run/sslocal.new" --version >/dev/null 2>&1 || { forget sslocal.new; die "sslocal does not run on this device"; }
-        mv "$run/sslocal.new" "$run/sslocal"
-        echo "$sum" >"$run/sslocal.sum"
+    file=$base/$engine.gz
+    sum=$(md5sum <"$file" 2>/dev/null)
+    if [ ! -x "$run/$engine" ] || [ -z "$sum" ] || [ "$sum" != "$(cat "$run/$engine.sum" 2>/dev/null)" ]; then
+        gzip -dc "$file" >"$run/$engine.new" || { forget "$engine.new"; die "$engine.gz is damaged, or memory is full"; }
+        chmod 700 "$run/$engine.new"
+        "$run/$engine.new" --version >/dev/null 2>&1 || { forget "$engine.new"; die "$engine does not run on this device"; }
+        mv "$run/$engine.new" "$run/$engine" || die "cannot install $engine in memory"
+        echo "$sum" >"$run/$engine.sum"
     fi
+}
+
+# Validate the same ACL and endpoint used at startup without replacing
+# configuration files or binding a second copy of a live listener.
+validate_xray() {
+    [ "$engine" = xray ] || return 0
+    executable=$run/xray
+    temp=$(mktemp -d "$run/config.XXXXXX") || die "cannot create a temporary directory"
+    (
+        run=$temp
+        trap 'rm -rf "${temp:?}"' EXIT
+        trap 'exit 1' HUP INT TERM
+        write_config "$1" && "$executable" --test -c "$run/config.json"
+    )
+    outcome=$?
+    rm -rf "${temp:?}"
+    [ "$outcome" = 0 ] || die "Xray settings or routing lists are invalid"
 }
 
 # ---------- automatic IPv6 ----------
@@ -603,7 +662,7 @@ detect6() {
     read -r uptime _ </proc/uptime
     tick=${uptime%%.*}
     if [ "$tick" -ge "$next6" ]; then
-        "$run/probe6" "$run/sslocal" "$run/probe6.json" >/dev/null 2>&1 &
+        "$run/probe6" "$run/$engine" "$run/probe6.json" >/dev/null 2>&1 &
         probe_pid=$!
         echo "$probe_pid" >"$run/probe6.pid"
         next6=$((tick+auto_interval))
@@ -660,10 +719,10 @@ main() {
                 dm=$!
             fi
             if ! alive "$ss"; then
-                [ -z "$ss" ] || say "sslocal stopped, starting it again"
-                "$run/sslocal" -c "$run/config.json" &
+                [ -z "$ss" ] || say "$engine stopped, starting it again"
+                "$run/$engine" -c "$run/config.json" &
                 ss=$!
-                echo $ss >"$run/sslocal.pid"
+                echo $ss >"$run/$engine.pid"
                 # A firmware can have the iptables target but lack working
                 # IPv6 sockets. Retry once without the optional listener.
                 if [ "$listener6" = yes ]; then
@@ -673,9 +732,9 @@ main() {
                         listener6=no mode6=block reason6='IPv6 listener unavailable' good=''
                         fw6_up
                         write_config "$now"
-                        "$run/sslocal" -c "$run/config.json" &
+                        "$run/$engine" -c "$run/config.json" &
                         ss=$!
-                        echo $ss >"$run/sslocal.pid"
+                        echo $ss >"$run/$engine.pid"
                     fi
                 fi
             fi
@@ -701,10 +760,12 @@ main() {
 
 # Start the service and wait until it works. Fails if it does not.
 launch() {
-    prepare
     load
     check_lists
-    forget main.pid sslocal.pid
+    prepare
+    validate_xray 127.0.0.1
+    if [ "$engine" = xray ]; then forget sslocal sslocal.sum; else forget xray xray.sum; fi
+    forget main.pid sslocal.pid xray.pid
     : >"$run/log"
     if command -v setsid >/dev/null; then
         setsid "$base/qfort9" main </dev/null >>"$run/log" 2>&1 &
@@ -713,17 +774,17 @@ launch() {
     fi
     [ "$1" != boot ] || return 0
     n=0
-    until alive "$(pid_of sslocal)" && alive "$(pid_of dnsmasq)" &&
+    until alive "$(pid_of "$engine")" && alive "$(pid_of dnsmasq)" &&
         { [ "$IPV6" != auto ] || [ -s "$run/ipv6.state" ]; } && fw_ok; do
         n=$((n+1))
         [ $n -lt 25 ] || { say "did not start. Last messages:"; tail -n 15 "$run/log"; return 1; }
         sleep 1
     done
     # Give it time to fail, then make sure it is still the same process.
-    p=$(pid_of sslocal)
+    p=$(pid_of "$engine")
     sleep 7
-    if ! alive "$p" || [ "$p" != "$(pid_of sslocal)" ]; then
-        say "sslocal keeps stopping. Last messages:"
+    if ! alive "$p" || [ "$p" != "$(pid_of "$engine")" ]; then
+        say "$engine keeps stopping. Last messages:"
         tail -n 15 "$run/log"
         return 1
     fi
@@ -748,7 +809,7 @@ boot() {
 
 # Stop the programs but leave the rules, so traffic waits instead of going direct.
 halt() {
-    for n in main probe6 sslocal dnsmasq; do
+    for n in main probe6 sslocal xray dnsmasq; do
         p=$(pid_of $n)
         alive "$p" || continue
         kill "$p"
@@ -756,7 +817,7 @@ halt() {
         while alive "$p" && [ $i -lt 8 ]; do sleep 1; i=$((i+1)); done
         if alive "$p"; then kill -9 "$p"; fi
     done
-    forget main.pid sslocal.pid dnsmasq.pid config.json probe6.pid probe6.json ipv6.state ipv6.state.new
+    forget main.pid sslocal.pid xray.pid dnsmasq.pid config.json probe6.pid probe6.json ipv6.state ipv6.state.new
 }
 
 stop() {
@@ -777,7 +838,7 @@ tidy() {
 
 restart() {
     check_table
-    (prepare; load; check_lists) || exit 1
+    (load; check_lists; prepare; validate_xray 127.0.0.1) || exit 1
     load
     tidy
     launch || { say "still trying. Until it works, traffic is blocked. To go direct: $base/qfort9 stop"; return 1; }
@@ -788,10 +849,12 @@ status() {
     echo "version:  $version"
     if [ -s "$base/model" ]; then echo "model:    $(cat "$base/model")"; fi
     if [ -s "$base/boot" ]; then echo "startup preference: $(cat "$base/boot")"; fi
-    p=$(pid_of sslocal)
+    engine=sslocal
+    if alive "$(pid_of xray)"; then engine=xray; fi
+    p=$(pid_of "$engine")
     if alive "$p"; then
-        echo "sslocal:  running, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB of memory"
-    else echo "sslocal:  stopped"; fi
+        echo "$engine:  running, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB of memory"
+    else echo "client:   stopped"; fi
     if (load) >/dev/null 2>&1; then
         load
         if fw_ok; then echo "firewall: set"; else echo "firewall: not set"; fi
@@ -884,12 +947,13 @@ check() {
         work=$(mktemp -d /run/mifi.XXXXXX) || exit 1
         trap 'rm -rf "${work:?}"; exit 1' HUP INT TERM
         result=0
-        (run=$work; prepare) || result=1
+        (run=$work; prepare; validate_xray "$addr") || result=1
         rm -rf "${work:?}" || exit 1
         trap 'exit 1' HUP INT TERM
         [ "$result" = 0 ] || exit 1
     else
         prepare
+        validate_xray "$addr"
     fi
     say "check passed"
 }
@@ -938,7 +1002,7 @@ EOF
 uninstall() {
     no_boot
     stop
-    forget sslocal sslocal.new sslocal.sum probe6 probe6.new rules.acl dnsmasq.conf log boot.log lan \
+    forget sslocal sslocal.new sslocal.sum xray xray.new xray.sum probe6 probe6.new rules.acl dnsmasq.conf log boot.log lan \
         iptables.T9_PROXY iptables.T9_DNS ip6tables.T9_PROXY ip6tables.T9_V6DNS ip6tables.T9_NOV6
     say "removed from startup. Your settings are still in $base."
 }

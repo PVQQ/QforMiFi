@@ -43,12 +43,56 @@ for query in plugin=obfs-local%3Bobfs%3Dhttp v2ray-plugin=x 'type=ws&security=tl
     is "$query" "$(link "ss://$user@1.2.3.4:1/?$query")" "$plain"
 done
 for name in none xchacha20-ietf-poly1305 aes-256-cfb aes-192-gcm; do is "$name" "$(link "ss://$(b64 $name:p)@1.2.3.4:1")" "$method"; done
-is 'other kind of link' "$(link vmess://abc)" 'the link must start with ss://'
+is 'other kind of link' "$(link vmess://abc)" 'the link must start with ss:// or vless://'
 is 'not base64' "$(link 'ss://!!!@1.2.3.4:1')" "$damaged"
 is 'no password' "$(link "ss://$(b64 $m)@1.2.3.4:1")" "$incomplete"
 is 'no port' "$(link "ss://$user@1.2.3.4")" "$incomplete"
 is 'nothing' "$(link ss://)" "$incomplete"
 is 'quote in password' "$(link "ss://$(b64 "$m:it's")@1.2.3.4:1")" 'the password contains a character that is not supported'
+
+# ---------- VLESS + REALITY + Vision links ----------
+
+uid=00112233-4455-6677-8899-aabbccddeeff
+key=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA
+addr="vless://$uid@node.example:00443"
+opts="security=reality&flow=xtls-rprx-vision&sni=www.example.com&pbk=$key"
+vision="$addr?$opts"
+vsettings() {
+    echo "$(settings "$1" 443 vless "$uid") SNI='www.example.com' PUBLIC_KEY='$key' SHORT_ID='$2' FINGERPRINT='$3'"
+}
+is 'empty short ID and default fingerprint' "$(link "$vision")" "$(vsettings node.example '' chrome)"
+is 'TCP, URL escapes and mixed-case ID' \
+    "$(link "$vision&type=tcp&encryption=none&fp=Firefox&sid=00Aa%32b&spx=%2F#My node")" \
+    "$(vsettings node.example 00aa2b firefox)"
+is 'raw IPv6, explicit empty short ID' \
+    "$(link "vless://$uid@[2001:db8::1]:443/?$opts&type=raw&headerType=none&sid=&fp=safari")" \
+    "$(vsettings 2001:db8::1 '' safari)"
+is 'longest short ID' "$(link "$vision&sid=0102030405060708")" "$(vsettings node.example 0102030405060708 chrome)"
+reject_link() {
+    if printf '%s\n' "$1" | $SH -c '. "$1"; read_link' sh "$tmp/install" >"$tmp/error" 2>&1; then
+        echo "FAILED: accepted $2"; bad=1
+    elif grep -qE "SERVER=|PASSWORD=|$uid|$key|vless://" "$tmp/error"; then
+        echo "FAILED: credentials in $2 error"; bad=1
+    fi
+}
+for option in type=ws type=grpc type=xhttp encryption=other headerType=http spx=%2Fcustom \
+    sid=0 sid=000000000000000000 sid=gg sid=%27 sid=%00 fp=unknown fp=%0a fp=chrome%27 \
+    flow=xtls-rprx-vision security=reality %73ni=example.org path=%2F alpn=h2; do
+    reject_link "$vision&$option" "VLESS option $option"
+done
+for invalid in 'bad@node.example:443' "$uid@node.example:0" "$uid@node.example:65536" \
+    "$uid@a..b:443" "$uid@:443" "$uid@2001:db8::1:443" "$uid@host:443/path"; do
+    reject_link "vless://$invalid?$opts" 'bad VLESS authority'
+done
+for invalid in "security=tls&flow=xtls-rprx-vision&sni=x.com&pbk=$key" \
+    "security=reality&sni=www.example.com&pbk=$key" "security=reality&flow=xtls-rprx-vision&pbk=$key" \
+    'security=reality&flow=xtls-rprx-vision&sni=x.com&pbk=bad' \
+    "security=reality&flow=xtls-rprx-vision&sni=x%27y&pbk=$key"; do
+    reject_link "$addr?$invalid" 'bad VLESS settings'
+done
+reject_link "${vision%A}B" 'noncanonical Base64url key'
+reject_link "$vision
+another" 'trailing data'
 
 # Old SSH servers refuse longer commands.
 is 'length of the remote command' "$($SH -c '. "$1"; [ ${#unpack} -lt 1000 ] && echo fine' sh "$tmp/install")" fine

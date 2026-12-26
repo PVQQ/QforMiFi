@@ -25,3 +25,5 @@ done
 gzip -9cn "$root/build/xray-arm" >"$root/qfort9/xray.gz"
 wc -c "$root/build/xray-arm" "$root/qfort9/xray.gz"
 sha256sum "$root/qfort9/xray.gz"
+cp LICENSE "$root/qfort9/LICENSE.Xray"
+GOARCH=arm GOARM=7 python3 "$root/tools/xray-licenses.py" "$root/qfort9/LICENSES.xray.gz"
