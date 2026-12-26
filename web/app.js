@@ -572,7 +572,9 @@ function readLink() {
     if (!v) {
       if (!uri.startsWith('ss://')) return
       const [raw,opts='']=uri.slice(5).split('?')
-      if (opts.split('&').some(o=>o && !/^(type=(tcp|raw)|headerType=none|security=none|(v2ray-)?plugin=)$/.test(o))) return
+      // Match install.sh: allow passive metadata but never strip an active plugin or transport.
+      if (opts.split('&').some(o=>/^(v2ray-)?plugin=./.test(o) ||
+          /^(type|security|headerType)=./.test(o) && !/=(tcp|raw|none)$/.test(o))) return
       let s=raw.replace(/\/$/,'')
       if (!s.includes('@')) s=decode(decodeURIComponent(s))
       const i=s.lastIndexOf('@')

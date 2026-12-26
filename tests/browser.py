@@ -581,6 +581,16 @@ def mobile(browser):
     expect(el('uuid')).to_have_count(0)
     el('link').fill('ss://aes-128-gcm:one%23two%20%E4%B8%AD@example.org:443/?type=tcp&plugin=#note')
     expect(el('key')).to_have_value('one#two 中')
+    # Match the URL-safe and legacy formats covered by tests/unit.sh.
+    encoded = base64.urlsafe_b64encode(b'chacha20-ietf-poly1305:p?>~yx').decode().rstrip('=')
+    el('link').fill(f'ss://{encoded}@node.example.com:443/?a=b&group=test#x')
+    expect(el('key')).to_have_value('p?>~yx')
+    el('link').fill(f'ss://{encoded}@node.example.com:443/?a=b&type=grpc')
+    expect(el('key')).to_have_count(0)
+    legacy = base64.b64encode(b'aes-128-gcm:a@b:c%@192.0.2.9:8388').decode()
+    el('link').fill('ss://' + legacy + '#old')
+    expect(el('key')).to_have_value('a@b:c%')
+    expect(el('host')).to_have_value('192.0.2.9')
     click('cancel')
     s.reject['put'] = 'invalid'
     click('add')
