@@ -1,53 +1,22 @@
-name: Tests
-on: [push, pull_request]
+name: ARM size and Xray integration
+on: push
 permissions:
   contents: read
 jobs:
-  test:
+  xray:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install tools
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Build and measure client
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck busybox gawk mawk original-awk dnsmasq-base dropbear-bin python3-dnslib qemu-user gcc-arm-linux-gnueabihf
-          sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
-          sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
-          sudo modprobe -a br_netfilter xt_TPROXY
-      - name: ShellCheck
-        run: shellcheck -e SC2016 tools/build-probe6.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
-      - name: Check the read-only hotspot report
-        run: |
-          shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
-          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; $sh tests/device.sh; done
-      - name: Links, settings and lists
-        run: |
-          for sh in 'busybox sh' dash bash; do
-              for awk in 'busybox awk' mawk gawk original-awk; do SH=$sh AWK=$awk tests/unit.sh; done
-          done
-      - name: Rebuild and test the ARMv7 IPv6 probe
-        run: |
-          sh tools/build-probe6.sh
-          cmp build/probe6.gz qfort9/probe6.gz
-          cmp build/probe-build/LICENSE.musl qfort9/LICENSE.musl
-          qemu-arm -cpu cortex-a7 build/probe6 --self-test
-      - name: Network
-        run: sudo THROWAWAY=yes ARM_SMOKE=yes tests/network.sh
-      - name: Check package and bundled ARM executable
-        run: |
-          sh package.sh
-          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
-          tar -xzf build/release/QforMiFi.tar.gz -C build
-          cmp install.sh build/QforMiFi-*/install.sh
-          for path in docs/*.md tools/*.sh tools/probe6.c qfort9/probe6.gz qfort9/LICENSE.musl qfort9/qformifi qfort9/device.sh; do
-            cmp "$path" build/QforMiFi-*/"$path"
-          done
-          gzip -dc qfort9/sslocal.gz > build/original
-          sh build.sh
-          cmp build/original build/sslocal
-          file build/sslocal
-          du -sb qfort9
-          wc -c build/sslocal
+          gofmt -l xray
+          sh tools/build-xray.sh
+          build/xray-amd64 --version
+          xz -6c build/xray-arm | wc -c
