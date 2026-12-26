@@ -41,11 +41,11 @@ identify() { printf '%s\n' "$TEST_BOARD" | board_id; }
 sysv_available() { [ "$TEST_SYSV" = yes ]; }
 free_kib() { echo 30000; }
 ''')
-    for name in ['qformifi', 'panel.sh', 'settings.conf', 'direct.txt', 'proxy.txt',
+    for name in ['qformifi', 'panel.sh', 'web.sh', 'web-api.sh', 'insights.sh', 'nodes.sh', 'snapshot.sh', 'LICENSE.mbedtls', 'settings.conf', 'direct.txt', 'proxy.txt',
                  'LICENSE.musl', 'README.txt', 'LICENSE.domain-list-community',
                  'LICENSE.shadowsocks-rust', 'LICENSE.Xray']:
         (payload / name).write_text('fixture\n')
-    for name in ('sslocal', 'xray', 'probe6', 'LICENSES.xray'):
+    for name in ('sslocal', 'xray', 'probe6', 'mifiweb', 'LICENSES.xray'):
         (payload / (name + '.gz')).write_bytes(gzip.compress(b'test'))
     def stub(name, body):
         path = root / name

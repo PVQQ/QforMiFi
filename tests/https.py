@@ -1,0 +1,252 @@
+"""Exercise the native HTTPS server with a private loopback-only fake hotspot."""
+
+import argparse
+import hashlib
+import http.client
+import os
+import re
+import secrets
+import shutil
+import ssl
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+BINARY = Path(__file__).resolve().parents[1] / 'build/mifiweb'
+HOST = '127.0.0.1'
+API = r"""#!/bin/sh
+set -eu
+case "$1" in
+    status) printf 'model=t9\nversion=v1.4.0\nengine=sslocal\nrunning=1\nrss=8192\n' ;;
+    stats) printf 'rxRate=100\nbattery=unknown\ncharging=0\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
+    nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
+    rules) cat rules ;;
+    save) cat >run/saved ;;
+    auto) cat >run/auto ;;
+    restart)
+        : >run/started
+        for n in 1 2 3 4 5 6 7 8 9 10; do
+            if test -f run/release; then : >run/restarted; exit 0; fi
+            sleep 1
+        done
+        exit 1 ;;
+    start) exit 8 ;;
+    backup) cat snapshot ;;
+    restore) cat >run/restored ;;
+    *) exit 2 ;;
+esac
+"""
+
+
+def wait_for(check):
+    deadline = time.monotonic() + 12
+    while not check():
+        if time.monotonic() >= deadline:
+            raise AssertionError('timed out waiting for ' + check.__name__)
+        time.sleep(0.05)
+
+
+def rules(proxy):
+    direct = b'mobile.hotspot\nhotspot.webui\n'
+    return b'a' * 32 + f' direct auto {len(proxy)} {len(direct)}\n'.encode() + proxy + direct
+
+
+class Client:
+    token = 'login'
+
+    def __init__(self, url, fingerprint):
+        self.origin = url.rstrip('/')
+        self.port = urlsplit(url).port
+        assert 8443 <= self.port <= 8452 and url == f'https://{HOST}:{self.port}/'
+        cert = ssl.get_server_certificate((HOST, self.port), timeout=5)
+        digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).digest()
+        assert fingerprint == digest.hex(':').upper()
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.context.load_verify_locations(cadata=cert)
+
+    def request(self, name, body=b'', expected=200, headers=None, disconnect=False):
+        static = name.startswith('/')
+        fields = {} if static else {
+            'Origin': self.origin, 'Content-Type': 'application/octet-stream',
+            'X-QforMiFi-Token': self.token,
+        }
+        for key, value in (headers or {}).items():
+            if value is None:
+                fields.pop(key)
+            else:
+                fields[key] = value
+        conn = http.client.HTTPSConnection(HOST, self.port, context=self.context, timeout=15)
+        try:
+            conn.request('GET' if static else 'POST', name if static else '/ctl/' + name,
+                         body, fields)
+            if disconnect:
+                return
+            res = conn.getresponse()
+            assert res.status == expected, f'{name} returned HTTP {res.status}, expected {expected}'
+            assert res.getheader('Cache-Control') == 'no-store'
+            assert res.getheader('X-Frame-Options') == 'DENY'
+            assert "default-src 'none'" in res.getheader('Content-Security-Policy')
+            data = res.read()
+            assert len(data) == int(res.getheader('Content-Length'))
+            return data
+        finally:
+            conn.close()
+
+    def login(self, password):
+        token = self.request('login', password)
+        assert re.fullmatch(b'[0-9a-f]{64}', token)
+        self.token = token.decode()
+
+    def job(self):
+        return dict(line.split('=', 1) for line in self.request('job').decode().splitlines())
+
+    def finished(self, number, action, error=''):
+        wait_for(lambda: self.job()['state'] != 'running')
+        assert self.job() == dict(id=number, action=action, error=error,
+                                  state='failed' if error else 'done')
+
+
+def exercise(client, run, password, snapshot):
+    call = client.request
+    assert b'/device.js' in call('/')
+    for path in ('/app.js', '/style.css', '/device.js'):
+        assert call(path)
+    assert not call('/.web.auth', expected=404)
+    call('/', headers={'Host': 'localhost'}, expected=400)
+    call('status', expected=403)
+    call('save', b'ignored', 403)
+    assert not (run / 'saved').exists()
+    client.login(password)
+    for headers in ({'Host': 'localhost'}, {'Origin': 'https://localhost'}, {'Origin': None},
+                    {'Content-Type': 'text/plain'}, {'X-QforMiFi-Token': None}):
+        call('status', headers=headers, expected=400)
+    assert b'model=t9\n' in call('status')
+    call('auto', b'1\n')
+    call('auto', b'0\r', 400)
+    assert (run / 'auto').read_bytes() == b'1\n'
+    assert client.job()['state'] == 'idle'
+    frame = rules(b'example.org\n')
+    client.finished(call('save', frame, 202).decode(), 'save')
+    assert (run / 'saved').read_bytes() == frame
+    client.finished(call('start', expected=202).decode(), 'start', 'recovery')
+
+    # A phone can lose Wi-Fi as soon as a restart begins. Drop the TLS
+    # connection without reading any response and wait for the job independently.
+    call('restart', disconnect=True)
+    wait_for((run / 'started').exists)
+    job = client.job()
+    assert job['state'] == 'running' and job['action'] == 'restart'
+    assert call('stop', expected=409) == b'busy'
+    (run / 'release').touch()
+    client.finished(job['id'], 'restart')
+    assert (run / 'restarted').exists()
+
+    phrase = secrets.token_bytes(16).hex().encode() + b'\n'
+    call('backup', b'short\n', 400)
+    archive = call('backup', phrase)
+    assert archive.startswith(b'QMF1') and len(archive) == len(snapshot) + 48
+    assert snapshot not in archive and call('backup', phrase) != archive
+    call('restore', b'wrong-passphrase\n' + archive, 400)
+    assert not (run / 'restored').exists()
+    client.finished(call('restore', phrase + archive, 202).decode(), 'restore')
+    assert (run / 'restored').read_bytes() == snapshot
+    assert not list(run.glob('.private.*'))
+
+    call('logout')
+    call('status', expected=403)
+    client.login(password)
+    changed = secrets.token_hex(16).encode()
+    call('password', b'wrong-password\n' + changed, 403)
+    call('password', password + b'\nshort', 400)
+    call('password', password + b'\n' + changed)
+    call('status', expected=403)
+    call('login', password, 403)
+    client.login(changed)
+    call('logout')
+    return changed
+
+
+def browser_test(origin, password, run):
+    from playwright.sync_api import sync_playwright
+
+    chrome = os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
+    with sync_playwright() as playwright, playwright.chromium.launch(executable_path=chrome) as browser:
+        page = browser.new_page(ignore_https_errors=True)
+        # Only the shipped adapter is under test. Keep the UI's own polling
+        # out of this session and restrict browser requests to the test server.
+        def route(req):
+            if not req.request.url.startswith(origin + '/'):
+                req.abort()
+            elif req.request.url == origin + '/app.js':
+                req.fulfill(content_type='text/javascript', body='')
+            else:
+                req.continue_()
+
+        page.route('**/*', route)
+        page.goto(origin + '/')
+        page.evaluate(r"""async password => {
+          const request = window.hotspot.request
+          await request('login', {password})
+          const status = await request('status'), stats = await request('stats')
+          const nodes = await request('nodes'), rules = await request('rules')
+          if (status.model !== 't9' || !status.running || status.memory !== 8) throw Error('status')
+          if (stats.rxRate !== 100 || stats.battery !== null || stats.charging !== false ||
+              stats.clients[0].name !== 'phone') throw Error('stats')
+          if (!nodes.auto || !nodes.nodes[0].active || nodes.nodes[0].name !== '新节点' ||
+              nodes.nodes[1].engine !== 'xray') throw Error('nodes')
+          if (rules.proxy !== '# 测试\n' || rules.ipv6 !== 'auto') throw Error('rules')
+          await request('save', {...rules, proxy: '# 新规则\nexample.org\n'})
+          await request('logout')
+          if (sessionStorage.getItem('mifi-session')) throw Error('logout')
+        }""", password.decode())
+        assert (run / 'saved').read_bytes() == rules('# 新规则\nexample.org\n'.encode())
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--browser', action='store_true')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        base = Path(directory).resolve()
+        run = base / 'run'
+        run.mkdir(mode=0o700)
+        (base / 'web-api.sh').write_text(API)
+        (base / 'rules').write_bytes(rules('# 测试\n'.encode()))
+        snapshot = bytes(range(256)) * 160
+        (base / 'snapshot').write_bytes(snapshot)
+        password = subprocess.check_output([BINARY, 'reset'], cwd=base, timeout=10).split()[-1]
+        assert re.fullmatch(b'[0-9a-f]{32}', password)
+        identity = subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10)
+        assert subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10) == identity
+        assert all(p.stat().st_mode & 0o077 == 0 for p in base.glob('.web.*'))
+        proc = subprocess.Popen([BINARY, 'serve', HOST, 'lo', run], cwd=base)
+        try:
+            url = run / 'web.url'
+            wait_for(lambda: proc.poll() is not None or (url.exists() and url.stat().st_size))
+            assert proc.poll() is None, 'HTTPS server exited before startup'
+            client = Client(url.read_text().strip(), identity.decode().split()[-1])
+            changed = exercise(client, run, password, snapshot)
+            if args.browser:
+                browser_test(client.origin, changed, run)
+            for _ in range(4):
+                assert client.request('login', password, 403) == b'auth'
+            assert client.request('login', password, 429) == b'rate'
+            assert client.request('login', changed, 429) == b'rate'
+        finally:
+            (run / 'release').touch()
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
+        assert proc.returncode == 0 and not url.exists()
+    print('Native HTTPS tests passed' + (' with Chrome' if args.browser else ''))
+
+
+if __name__ == '__main__':
+    main()

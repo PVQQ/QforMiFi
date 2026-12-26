@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 CLI = '/data/qformifi/qformifi'
 MODELS = ('t9', 't10', 'a10', 'linkzone2', 'tmohs1', 'turbo2')
 GATEWAYS = {'a10': 'mobile.hotspot', 'turbo2': 'hotspot.webui'}
-ASSETS = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
+ASSETS = {'/device.js': ('device.js', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css')}
 FIELDS = {'proxy', 'direct', 'default', 'ipv6', 'revision'}
 ACTIONS = {'status', 'rules', 'start', 'stop', 'restart', 'switch', 'update', 'save'}

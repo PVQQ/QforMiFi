@@ -1,5 +1,6 @@
 """Exercise the shipped UI in Chrome against a loopback-only simulated hotspot."""
 
+import gzip
 import os
 import shutil
 import sys
@@ -25,7 +26,7 @@ class Fixture:
         self.calls, self.reject = [], {}
         self.rules = dict(default='direct', ipv6='auto', revision='a' * 32,
                           direct='mobile.hotspot\nhotspot.webui\n', proxy='# note\nexample.com\n')
-        self.status = dict(version='v1.3.0', model='t9', running=True, engine='ss',
+        self.status = dict(version='v1.4.0', model='t9', running=True, engine='ss',
                            client=True, firewall=True, ipv6='auto', active6='proxy',
                            default='direct', lan='br0', boot='manual', memory=8,
                            available=65, storage=12, recommend='ss', server='node.example:443')
@@ -92,17 +93,6 @@ def exercise(server, browser):
         assert page.evaluate("""Array.from(document.querySelectorAll('dialog[open],button:not([hidden])'))
                              .every(e => !e.clientWidth || e.scrollWidth <= e.clientWidth + 1)""")
 
-    def screenshots(language):
-        output = os.environ.get('WEB_SCREENSHOTS')
-        if not output:
-            return
-        folder = Path(output)
-        folder.mkdir(parents=True, exist_ok=True)
-        for device, width in [('phone', 390), ('desktop', 1280)]:
-            page.set_viewport_size({'width': width, 'height': 800})
-            fits()
-            page.screenshot(path=folder / f'{device}-{language}.png', full_page=True)
-
     page.goto(base + '/')
     expect(el('notice')).to_contain_text('full URL')
     expect(el('toggle')).to_be_disabled()
@@ -130,11 +120,9 @@ def exercise(server, browser):
     page.evaluate('value => location.hash = value', server.token)
     expect(el('running')).to_have_text('Running')
     ready()
-    screenshots('en')
     click('language')
     expect(el('toggle')).to_have_text('停止')
     expect(el('routing')).to_have_text('分流规则')
-    screenshots('zh')
     for width in (1280, 320):
         page.set_viewport_size({'width': width, 'height': 740})
         for model, title in MODELS.items():
@@ -243,9 +231,320 @@ def exercise(server, browser):
     page.close()
 
 
+class Hotspot:
+    """Simulate the HTTPS wire format. Keep the real browser adapter and UI."""
+
+    def __init__(self):
+        self.token = 'f' * 64
+        self.status = dict(version='v1.4.0', model='t10', running=1, engine='xray', client=1,
+                           firewall=1, ipv6='auto', active6='proxy', default='direct', lan='br0',
+                           boot='sysv', rss=11672, ram_available_kib=53964, data_free_kib=1610,
+                           engine_hint='xray', server='test.example:443')
+        self.stats = dict(rxRate=2348810, txRate=132120, today=663482368, month=5221423302,
+                          radio='LTE', carrier='T-Mobile', signal=-81, battery=83, temperature=29.5,
+                          charging=1, reason6='TCP and UDP passed')
+        self.nodes = {1: ('Seattle', 'xray'), 2: ('Portland', 'xray'), 3: ('New York', 'ss')}
+        self.auto, self.active = 0, 1
+        self.proxy, self.direct = b'my.example\n', b'mobile.hotspot\nhotspot.webui\n'
+        self.rev = b'a' * 32
+        self.job = 'idle'
+        self.restore = self.password = self.expired = self.offline = False
+
+    def handle(self, action, body):
+        def fields(d):
+            return ''.join(f'{k}={v}\n' for k, v in d.items())
+
+        if action == 'login':
+            return self.token
+        if action == 'job':
+            return fields(dict(state=self.job, action='update'))
+        if action == 'status':
+            return fields(self.status)
+        if action == 'stats':
+            return (fields(self.stats) + 'client=192.0.2.3\t02:00:00:00:00:03\tPhone\n'
+                    'client=192.0.2.4\t02:00:00:00:00:04\tTablet\n')
+        if action == 'diagnose':
+            return fields(dict(self.stats, service='ok', firewall='ok', route='unknown',
+                               dns='ok', node='fail'))
+        if action == 'logs':
+            return 'Sample redacted log <img src="https://unexpected.example">'
+        if action == 'nodes':
+            return f'auto\t{self.auto}\n' + ''.join(
+                f'{i}\t{name}\t{engine}\t{int(i == self.active)}\n'
+                for i, (name, engine) in self.nodes.items())
+        if action == 'rules':
+            return (b'%s %s %s %d %d\n' % (self.rev, self.status['default'].encode(),
+                    self.status['ipv6'].encode(), len(self.proxy), len(self.direct))
+                    + self.proxy + self.direct)
+        if action == 'ping':
+            assert int(body) in self.nodes
+            return '35'
+        if action == 'backup':
+            assert body == b'example-secret\n'
+            return b'\x00encrypted backup fixture\xff'
+        if action == 'restore':
+            self.restore = True
+        elif action == 'password':
+            assert body == b'sample-password\nexample-secret'
+            self.password = True
+        elif action == 'save':
+            spec, lists = body.split(b'\n', 1)
+            rev, default, ipv6, p, d = spec.split()
+            assert rev == self.rev and len(lists) == int(p) + int(d)
+            self.proxy, self.direct = lists[:int(p)], lists[int(p):]
+            self.status.update(default=default.decode(), ipv6=ipv6.decode())
+            self.rev = b'b' * 32
+        elif action == 'put':
+            i, name, link = body.decode().rstrip('\n').split('\t')
+            if int(i):
+                assert not link
+                self.nodes[int(i)] = (name, self.nodes[int(i)][1])
+            else:
+                assert link == 'ss://fixture'
+                self.nodes[4] = (name, 'ss')
+        elif action == 'use':
+            self.active = int(body)
+        elif action == 'remove':
+            del self.nodes[int(body)]
+        elif action == 'auto':
+            self.auto = int(body)
+        else:
+            assert action == 'logout', action
+        return b''
+
+
+def mobile(browser):
+    base = 'https://hotspot.test'
+    page = browser.new_page(locale='en-US', viewport={'width': 390, 'height': 820}, color_scheme='light')
+    errors = []
+    s = Hotspot()
+    page.on('pageerror', lambda exc: errors.append(str(exc)))
+    # Playwright does not expose binary Blob uploads to route handlers on all
+    # engines. Capture the request bytes before fetch, then pass it through.
+    page.add_init_script("""const send = window.fetch
+        window.fetch = async (url, options) => {
+            if (url === '/ctl/restore')
+                window.restoreBytes = [...new Uint8Array(await options.body.arrayBuffer())]
+            return send(url, options)
+        }""")
+
+    def local_only(route):
+        req = route.request
+        path = req.url.removeprefix(base)
+        if path in manage.ASSETS:
+            name, kind = manage.ASSETS[path]
+            return route.fulfill(content_type=kind, path=manage.ROOT / 'web' / name)
+        if path == '/favicon.ico':
+            return route.fulfill(status=204)
+        if not path.startswith('/ctl/') or req.method != 'POST':
+            errors.append(f'unexpected request to {req.url}')
+            return route.abort()
+        action, body = path[5:], req.post_data_buffer or b''
+        key = req.headers.get('x-qformifi-token')
+        if action == 'login':
+            assert key == 'login'
+            if body != b'sample-password':
+                return route.fulfill(status=403, body='auth')
+        elif key != s.token or s.expired:
+            return route.fulfill(status=403, body='auth')
+        if s.offline:
+            return route.abort()
+        return route.fulfill(content_type='application/octet-stream', body=s.handle(action, body))
+
+    page.route('**/*', local_only)
+
+    def el(key):
+        return page.locator('#' + key)
+
+    def ready():
+        expect(el('refresh')).to_be_enabled()
+
+    def click(key):
+        el(key).click()
+        ready()
+
+    def confirm(key):
+        click(key)
+        click('proceed')
+
+    def go(tab):
+        page.locator(f'[data-tab="{tab}"]').click()
+        ready()
+        expect(el(tab)).to_be_visible()
+        fits()
+
+    def fits():
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert page.evaluate("""Array.from(document.querySelectorAll('dialog[open],button:not([hidden])'))
+                             .every(e => !e.clientWidth || e.scrollWidth <= e.clientWidth + 1)""")
+
+    def screenshots(language):
+        output = os.environ.get('WEB_SCREENSHOTS')
+        if not output:
+            return
+        folder = Path(output)
+        folder.mkdir(parents=True, exist_ok=True)
+        for device, width in [('phone', 390), ('desktop', 1280)]:
+            page.set_viewport_size({'width': width, 'height': 820})
+            fits()
+            page.screenshot(path=folder / f'{device}-{language}.png', full_page=True)
+
+    def login(password='sample-password'):
+        el('password').fill(password)
+        click('login button')
+        expect(el('password')).to_have_value('')
+
+    page.goto(base + '/')
+    expect(el('login')).to_be_visible()
+    expect(el('notice')).to_be_hidden()
+    login('wrong')
+    expect(el('notice')).to_contain_text('password')
+    login()
+    expect(el('home')).to_be_visible()
+    expect(el('speed')).to_contain_text('2.2 MiB/s')
+    expect(el('cell')).to_contain_text('83%')
+    expect(el('usage')).to_contain_text('TCP and UDP passed')
+    expect(el('engine')).to_have_text('VLESS + REALITY + Vision')
+    assert s.status['server'] not in page.content()
+    screenshots('en')
+    click('language')
+    expect(el('cell')).to_contain_text('充电中')
+    expect(el('usage')).to_contain_text('TCP 和 UDP 均通过')
+    screenshots('zh')
+    for width in (1280, 320):
+        page.set_viewport_size({'width': width, 'height': 740})
+        for model, title in MODELS.items():
+            s.status.update(model=model)
+            click('refresh')
+            expect(el('model')).to_have_text(title)
+            fits()
+        click('language')
+    click('language')
+    page.emulate_media(color_scheme='dark')
+    page.locator('summary').click()
+    expect(el('clients')).to_contain_text('Phone')
+    s.stats.update(battery='unknown', charging='unknown', txRate='unknown', signal='unknown')
+    click('refresh')
+    expect(el('speed')).to_contain_text('—')
+    expect(el('cell')).not_to_contain_text('unknown')
+    fits()
+    s.job = 'running'
+    page.reload()
+    expect(el('notice')).to_contain_text('still running')
+    expect(el('toggle')).to_be_disabled()
+    s.job = 'done'
+    click('refresh')
+    expect(el('running')).to_have_text('Running')
+    go('nodes')
+    click('list .item:first-child button:first-of-type')
+    expect(el('list')).to_contain_text('35 ms')
+    confirm('list .item:nth-child(2) .accent')
+    assert s.active == 2
+    confirm('failover')
+    assert s.auto == 1
+    click('language')
+    expect(el('failover')).to_have_text('已开启')
+    click('language')
+    click('add')
+    el('name').fill('测试节点')
+    el('link').fill('ss://fixture')
+    fits()
+    click('proceed')
+    assert s.nodes[4] == ('测试节点', 'ss')
+    expect(el('link')).to_have_value('')
+    click('list .item:last-child button:nth-of-type(3)')
+    el('name').fill('<img> Test')
+    click('proceed')
+    expect(el('list')).to_contain_text('<img> Test')
+    confirm('list .item:last-child button:last-child')
+    assert 4 not in s.nodes
+    go('routes')
+    expect(el('presets button')).to_have_count(6)
+    click('presets button:first-child')
+    expect(el('dirty')).to_be_visible()
+    assert 'spotify.com\n' in el('proxy').input_value()
+    click('presets button:first-child')
+    expect(el('dirty')).to_be_hidden()
+    el('proxy').fill('# 测试\nmy.example')
+    click('presets button:last-child')
+    before = el('proxy').input_value()
+    for key, policy in [('allProxy', 'proxy'), ('allDirect', 'direct')]:
+        page.locator(f'[data-mode="{key}"]').click()
+        expect(el('lists')).to_be_hidden()
+        confirm('save')
+        assert s.status['default'] == policy
+        assert not [line for line in s.proxy.splitlines() if not line.startswith(b'#')]
+        expect(el('lists')).to_be_hidden()
+    page.locator('[data-mode="custom"]').click()
+    expect(el('proxy')).to_have_value(before)
+    confirm('save')
+    assert s.proxy.decode() == before and s.direct == b'mobile.hotspot\nhotspot.webui\n'
+    go('tools')
+    click('diagnose')
+    expect(el('checks')).to_contain_text('Failed')
+    click('language')
+    expect(el('checks')).to_contain_text('失败')
+    click('language')
+    click('logs')
+    expect(el('log')).to_contain_text('<img')
+    expect(page.locator('img')).to_have_count(0)
+    with page.expect_download() as download:
+        click('export')
+    assert download.value.suggested_filename == 'QforMiFi-log.txt'
+    click('backup')
+    el('secret').fill('short')
+    el('repeat').fill('short')
+    expect(el('proceed')).to_be_disabled()
+    el('secret').fill('example-secret')
+    expect(el('mismatch')).to_be_visible()
+    el('repeat').fill('example-secret')
+    fits()
+    with page.expect_download() as download:
+        click('proceed')
+    assert download.value.suggested_filename == 'QforMiFi-backup.qfm'
+    expect(el('secret')).to_have_value('')
+    click('restore')
+    el('file').set_input_files(download.value.path())
+    el('secret').fill('example-secret')
+    click('proceed')
+    assert s.restore
+    assert bytes(page.evaluate('window.restoreBytes')) == b'example-secret\n\x00encrypted backup fixture\xff'
+    click('change')
+    el('current').fill('sample-password')
+    el('secret').fill('example-secret')
+    el('repeat').fill('example-secret')
+    click('proceed')
+    assert s.password
+    expect(el('login')).to_be_visible()
+    expect(el('current')).to_have_value('')
+    assert page.evaluate('sessionStorage.length + localStorage.length') == 0
+    login()
+    click('logout')
+    expect(el('login')).to_be_visible()
+    login()
+    assert page.evaluate('({...sessionStorage})') == {'mifi-session': s.token}
+    s.offline = True
+    click('logout')
+    expect(el('notice')).to_contain_text('Signed out locally')
+    expect(el('login')).to_be_visible()
+    assert page.evaluate('sessionStorage.length + localStorage.length') == 0
+    s.offline = False
+    login()
+    s.expired = True
+    click('refresh')
+    expect(el('login')).to_be_visible()
+    expect(el('list')).to_be_empty()
+    expect(el('log')).to_be_empty()
+    assert page.evaluate('sessionStorage.length + localStorage.length') == 0
+    assert not errors, errors
+    page.close()
+
+
 if __name__ == '__main__':
-    size = sum((manage.ROOT / 'web' / name).stat().st_size for name, _ in manage.ASSETS.values())
-    assert size <= 45 * 1024, size
+    assets = {name: (manage.ROOT / 'web' / name).read_bytes() for name, _ in manage.ASSETS.values()}
+    size = sum(map(len, assets.values()))
+    packed = sum(len(gzip.compress(asset)) for asset in assets.values())
+    assert size <= 64 * 1024 and packed <= 32 * 1024, (size, packed)
     chrome = os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     with manage.Manager(Fixture()) as server, sync_playwright() as playwright:
         assert set(MODELS) == set(manage.MODELS)
@@ -253,6 +552,7 @@ if __name__ == '__main__':
         try:
             with playwright.chromium.launch(executable_path=chrome) as browser:
                 exercise(server, browser)
+                mobile(browser)
         finally:
             server.shutdown()
-    print(f'Browser checks passed on all six profiles at 320 and 1280 px. UI size {size} bytes.')
+    print(f'Browser checks passed on all six profiles at 320 and 1280 px. {size} bytes, {packed} compressed.')

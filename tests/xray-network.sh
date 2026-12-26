@@ -5,6 +5,7 @@
 # sudo THROWAWAY=yes bash tests/xray-network.sh
 set -eo pipefail
 [[ ${THROWAWAY:-} == yes && $EUID == 0 ]] || exit 2
+exec > >(sed -u '/QforMiFi Web password/d')
 cd "$(dirname "$0")"
 repo=$(cd .. && pwd) base=/data/qformifi run=/run/qformifi
 [[ ! -e $base && ! -e $run && ! -e /etc/init.d/qformifi ]] || exit 2
@@ -50,6 +51,7 @@ mkdir -p /data
 mount -t tmpfs -o size=24m data /data
 cp -a "$repo/install.sh" "$repo/qformifi" "$pack/"
 gzip -9c "$SS/sslocal" >"$pack/qformifi/sslocal.gz"
+gzip -9c "$repo/build/mifiweb" >"$pack/qformifi/mifiweb.gz" || exit 1
 gzip -9c "$repo/build/xray-amd64" >"$pack/qformifi/xray.gz"
 cc -std=c99 -O2 -Wall -Wextra -Werror "$repo/tools/probe6.c" -o "$tmp/probe6"
 gzip -9c "$tmp/probe6" >"$pack/qformifi/probe6.gz"
@@ -223,6 +225,9 @@ for profile in t9 t10 a10 linkzone2 tmohs1 turbo2; do
     check_client
     if [[ $profile == t9 ]]; then test_t9; fi
     q stop
+    q web status
+    ip netns exec dev curl -kfSs --max-time 10 "$(cat "$run/web.url")" -o "$tmp/home"
+    grep -q /device.js "$tmp/home"
     state >"$tmp/firewall"
     is 'firewall and policy rules removed' "$(count grep -cE 'MIFI_|233' "$tmp/firewall")" 0
     is 'no client remains' "$(count pgrep -fc "^$run/(xray|sslocal|probe6) ")" 0

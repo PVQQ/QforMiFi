@@ -7,6 +7,7 @@
 # SS is a folder with sslocal and ssserver for this machine. It is filled if missing.
 
 [ "$THROWAWAY" = yes ] && [ "$(id -u)" = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
+exec > >(sed -u '/QforMiFi Web password/d')
 cd "$(dirname "$0")" || exit 1
 repo=$(cd .. && pwd) base=/data/qformifi run=/run/qformifi
 tmp=$(mktemp -d) || exit 1
@@ -77,6 +78,7 @@ soon() { for _ in $(seq "$3"); do got=$("${@:4}"); [ "$got" != "$2" ] || break; 
 # Use native executables and a shorter interval for periodic rechecks.
 mkdir -p /data "$tmp/web"; cp -R "$repo" "$tmp/pack"; pack=$tmp/pack; rm -rf "$pack/.git" "$pack/build"
 gzip -9c "$SS/sslocal" >"$pack/qformifi/sslocal.gz"
+gzip -9c "$repo/build/mifiweb" >"$pack/qformifi/mifiweb.gz" || exit 1
 cc -std=c99 -O2 -Wall -Wextra -Werror "$repo/tools/probe6.c" -o "$tmp/probe6" || exit 1
 gzip -9c "$tmp/probe6" >"$pack/qformifi/probe6.gz" || exit 1
 sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qformifi/qformifi"
@@ -431,7 +433,7 @@ from_t9 "$link" >"$tmp/report" 2>&1; is 'reports low capacity' "$(grep -c '5 MiB
 is 'no new directory or password on disk' "$(test ! -e "$base" && echo yes)" yes
 rm /data/filler
 part 'install from a computer, with the command in the README'
-ip netns exec dev python3 net.py answer "$link" ci-guest-123 bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
+ip netns exec dev python3 net.py answer "$link" ci-guest-123 bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh' >"$tmp/installation"; is 'reports success' $? 0
 works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
 is 'identified T9 over SSH' "$(cat "$base/model")" t9
 auto_installed t9
@@ -440,6 +442,12 @@ old=$(pid main)
 from_t9 --local --check >"$tmp/report"; is 'preflight on a running hotspot' $? 0
 is 'no proxy secret in report' "$(grep -Fc -e "$password" -e "$link" "$tmp/report")" 0
 is 'preflight leaves the service running' "$(pid main)" "$old"
+part 'standalone hotspot HTTPS, password and offline node switch'
+TEST_NODE="$link" ip netns exec dev python3 phone.py "$tmp/installation"
+is 'phone login, encrypted backup, stop, restore and resume' $? 0
+q web off
+is 'Web can be disabled independently' "$(test ! -e "$run/web.pid" && echo yes)" yes
+works
 part 'computer-side manager with an authenticated SSH connection'
 TEST_NODE="$link" ip netns exec dev python3 net.py answer '' ci-guest-123 python3 "$pack/tests/ssh-manager.py"
 is 'status, invalid edits, save, conflict, stop and switch' $? 0
@@ -529,10 +537,12 @@ is 'update from the stable release' $? 0
 works
 echo cancel | q purge >/dev/null; is 'purge requires confirmation' $? 1
 is 'still installed' "$(starts_at_boot)" 4
+mkdir -p "$run/snapshot.X1y2Z3"/{old,new}
 : >"$run/settings.999999"
 : >"$run/settings.999999.mine"
 : >"$run/settings.999999.mine.42"
 echo DELETE | q purge >/dev/null; is 'purge confirmed' $? 0
+is 'purge removes private recovery copies' "$(test ! -d "$run/snapshot.X1y2Z3" && echo yes)" yes
 is 'purge removes temporary settings only' "$(test ! -e "$run/settings.999999" && test -f "$run/settings.999999.mine" && test -f "$run/settings.999999.mine.42" && echo yes)" yes
 rm "$run/settings.999999.mine" "$run/settings.999999.mine.42"
 is 'settings removed' "$(test ! -e "$base" && echo yes)" yes

@@ -2,6 +2,7 @@
   font: 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: #182b34;
   background: #f2f6f6;
+  --card:white; --wash:#f8fafa; --edge:#cfdcdd; --hover:#ecf5f4;
   --green: #087665;
   --pale: #e4f6f0;
   --line: #dfe8e8;
@@ -12,7 +13,7 @@
 body, h1, h2, p, dl, dd, fieldset { margin:0 }
 [hidden] { display:none !important }
 .wrap { width:min(1040px, 100% - clamp(24px, 7vw, 80px)); margin:auto }
-header { background:white; border-bottom:1px solid var(--line) }
+header { background:var(--card); border-bottom:1px solid var(--line) }
 .bar, .brand, .actions, button, .state, .pill, .version, .address, label {
   display:flex; align-items:center; gap:9px
 }
@@ -26,12 +27,12 @@ header .bar { height:74px }
 .local { border-left:1px solid var(--line); margin-left:8px; padding-left:17px }
 .local, time, p, dt, .metrics span { color:var(--muted); font-size:13px }
 time { margin-left:auto; font-variant-numeric:tabular-nums }
-button, select, textarea, input { color:inherit; background:white; font:inherit; border:1px solid #cfdcdd; border-radius:9px }
+button, select, textarea, input { color:inherit; background:var(--card); font:inherit; border:1px solid var(--edge); border-radius:9px }
 button {
   font-size:14px; font-weight:600; line-height:1.2; cursor:pointer;
   justify-content:center; min-height:42px; padding:8px 16px; gap:7px
 }
-button:hover:enabled { background:#ecf5f4; border-color:#99bcb5 }
+button:hover:enabled { background:var(--hover); border-color:#99bcb5 }
 button:active:enabled { transform:translateY(1px) }
 button:disabled { cursor:default; opacity:.55 }
 :focus-visible { outline:3px solid #24ad99; outline-offset:2px }
@@ -52,8 +53,8 @@ main { padding:clamp(18px, 3vw, 32px) 0 42px }
 }
 #notice.error { background:#fff0e5; color:#8d3214 }
 #notice.pending { background:#e1f2fa; color:#145167 }
-section, dialog {
-  background:white; border-radius:19px; border:1px solid var(--line);
+section, dialog, #login {
+  background:var(--card); border-radius:19px; border:1px solid var(--line);
   box-shadow:0 4px 8px #11384003, 0 1px 2px #11384006
 }
 .device { display:grid; grid-template-columns:1.45fr 1fr; overflow:hidden }
@@ -80,7 +81,7 @@ h2 { font-size:21px; letter-spacing:-.03em; font-weight:680 }
 #update { color:#96efd4 }
 .actions { gap:12px; margin-top:auto }
 .actions button { padding-inline:20px }
-#toggle { color:#0d4141; border-color:transparent }
+#toggle { color:#0d4141; background:white; border-color:transparent }
 #restart { color:white; background:#ffffff0f; border-color:#ffffff63 }
 #restart:hover:enabled { background:#ffffff26 }
 .server { padding:calc(var(--pad) - 5px) var(--pad) var(--pad) }
@@ -112,12 +113,16 @@ label { font-size:14px; font-weight:600; margin-bottom:8px }
 label b { padding:2px 8px; border-radius:14px; background:#edf2f4; color:#506472; font-size:12px }
 #proxyCount { background:var(--pale); color:var(--green) }
 select, textarea, input { display:block; width:100%; padding:10px 12px; font-size:14px; line-height:1.5 }
-select { height:44px; cursor:pointer }
+select {
+  height:44px; cursor:pointer; padding:0 30px 0 12px; -webkit-appearance:none; appearance:none;
+  background:linear-gradient(45deg,transparent 50%,currentColor 51%) right 17px center/6px 6px no-repeat,
+    linear-gradient(135deg,currentColor 50%,transparent 51%) right 11px center/6px 6px no-repeat,var(--card)
+}
 textarea {
-  height:170px; background:#f8fafa; font:13px/1.65 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  height:170px; background:var(--wash); font:13px/1.65 ui-monospace, "SFMono-Regular", Consolas, monospace;
   resize:vertical; tab-size:2
 }
-textarea:focus { background:white }
+textarea:focus { background:var(--card) }
 textarea[aria-invalid=true] { border-color:#bc4223; outline-color:#bc4223 }
 .pair p { margin-top:8px }
 #keep { margin-top:3px }
@@ -141,6 +146,7 @@ dialog #recommend { font-weight:600; color:var(--green) }
 @media (max-width:720px) {
   header .bar { height:62px; gap:4px }
   button.plain { padding:6px 9px; font-size:13px }
+  #logout { padding-inline:6px }
   .brand { font-size:19px; margin-right:auto }
   .logo { width:31px; height:31px }
   #language { min-width:0 }
@@ -172,8 +178,66 @@ dialog #recommend { font-weight:600; color:var(--green) }
   .metrics > div { display:flex; flex-direction:column }
   .actions { gap:8px }
   .actions button { padding-inline:10px; font-size:13px }
-  .art { right:-3% }
+  .art { right:1% }
   h1 { font-size:24px }
   #dirty { font-size:12px }
   #language svg { display:none }
+}
+#login { margin:6vh auto; max-width:410px; padding:26px }
+#login p,#tools p,#nodeTip { margin:8px 0 18px }
+#login button { margin-top:18px; width:100% }
+#login svg { width:48px; height:48px; background:var(--pale); color:var(--green); padding:12px; border-radius:15px; margin-bottom:16px }
+nav,.scopes { display:flex; gap:4px; padding:4px; background:var(--line); border-radius:14px; margin:0 0 18px }
+nav { max-width:580px; margin-inline:auto }
+nav button,.scopes button { background:none; border:0; flex:1; padding:4px; color:var(--muted); min-height:44px }
+nav button[aria-current=true],.scopes button[aria-pressed=true] { color:var(--green); background:var(--card); box-shadow:0 1px 4px #16353b15 }
+.scopes { margin:18px 0 0 }
+#nodes,#stats section,#tools section { padding:var(--pad); min-width:0 }
+#nodes .bar,#stats .bar { justify-content:space-between }
+#stats { gap:16px }
+#stats h2,#tools h2 { font-size:18px }
+.wide { grid-column:1/-1 }
+#radio,#live { color:var(--green); font-size:13px; font-weight:600 }
+#speed { display:flex; gap:15px; margin-top:15px; font-weight:650; font-size:clamp(15px,2vw,21px); letter-spacing:-.03em }
+#speed span { display:block; color:var(--muted); font-size:12px; font-weight:500; letter-spacing:0 }
+#speed b { color:var(--green); margin-right:4px }
+#stats dl,#tools dl { grid-template-columns:auto minmax(0,1fr); gap:8px 15px }
+dd,dt,summary,.item strong,h1,h2,.item small { overflow-wrap:anywhere }
+summary { cursor:pointer; font-weight:600; list-style:none }
+summary::-webkit-details-marker { display:none }
+summary::before { display:inline-block; content:""; border:solid var(--green); border-width:0 2px 2px 0; padding:3px; transform:rotate(-45deg); margin-right:14px }
+details[open] summary::before { transform:rotate(45deg) }
+.item,#presets { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.item { padding:15px 0; border-top:1px solid var(--line) }
+.item div { flex:1; min-width:155px }
+.item small { display:block; color:var(--muted) }
+.item .active,.ok { color:var(--green) }
+#nodes .bottom { margin:0 0 10px }
+#nodes button { min-height:43px; padding:7px 12px }
+#presets { margin:20px 0 8px }
+#presets button { border-radius:22px; padding:8px 13px; font-size:13px }
+#presets [aria-pressed=true],#failover[aria-pressed=true] { color:var(--green); background:var(--pale); border-color:var(--green) }
+#presets [aria-pressed=true]::before { content:'✓' }
+#tools .actions { flex-wrap:wrap }
+#tools button { padding:9px }
+#desktopTip { margin:15px auto }
+pre { max-height:32vh; padding:12px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; background:var(--wash) }
+.fail,#mismatch { color:#b23628 }
+@media(max-width:540px) {
+ nav { margin-bottom:13px }
+ nav button { flex-direction:column; gap:3px; font-size:12px; min-height:52px }
+ .scopes button { font-size:13px }
+ .item div { flex-basis:100% }
+ #nodes button { font-size:13px; padding:6px 9px }
+ .item { gap:6px }
+ #tools { margin-top:0 }
+ #login { padding:20px }
+}
+@media(prefers-color-scheme:dark) {
+ :root { color-scheme:dark; color:#eef8f6; background:#0c171c; --card:#14262c; --line:#294048; --edge:#40555e; --green:#80e5c2; --wash:#102127; --hover:#243b40; --pale:#1d433f; --muted:#b6c9ce }
+ .logo { color:#087665 }
+ button.accent { color:#0b303a }
+ button.accent:hover:enabled { background:#abefd9 }
+ #dirty,#tip { color:#ffc991 }
+ #linkError,.fail,#mismatch { color:#ffac9c }
 }

@@ -14,7 +14,7 @@ base=${MIFI_BASE:-/data/qformifi}
 run=${MIFI_RUN:-/run/qformifi}
 init=/etc/init.d/qformifi
 
-version=v1.3.0
+version=v1.4.0
 auto_interval=60
 port=60080          # transparent proxy
 dns_port=60053      # DNS for clients
@@ -551,6 +551,7 @@ lock() {
     done
     echo $$ >"$run/lock/owner.pid"
     trap unlock EXIT
+    if [ -d "$run/snapshot.lock" ] && [ "${MIFI_SNAPSHOT:-}" != yes ]; then exit 4; fi
     trap 'exit 1' INT TERM HUP
 }
 unlock() { rm -f "${run:?}/lock/owner.pid"; rmdir "$run/lock" 2>/dev/null; }
@@ -825,6 +826,8 @@ halt() {
 
 stop() {
     halt
+    # Retain the existing traffic guard until the whole restore has committed.
+    if [ "${MIFI_SNAPSHOT:-}" = yes ]; then return 0; fi
     # Undo the rules of the interface they were made for, even if settings changed.
     LAN=$(cat "$run/lan" 2>/dev/null) || LAN=bridge0
     fw_down
@@ -987,7 +990,8 @@ install() {
 # Default-Stop: 0 1 6
 ### END INIT INFO
 case "\$1" in
-    start) mkdir -p $run; $base/qformifi boot </dev/null >>$run/boot.log 2>&1 & ;;
+    start) mkdir -p $run; $base/qformifi web boot </dev/null >/dev/null 2>&1 &
+        $base/qformifi boot </dev/null >>$run/boot.log 2>&1 & ;;
     *) exec $base/qformifi "\$1" ;;
 esac
 # end
@@ -1003,6 +1007,10 @@ EOF
 }
 
 uninstall() {
+    if [ -f "$base/web.sh" ]; then
+        sh "$base/web.sh" stop || die "web manager still busy"
+        forget mifiweb mifiweb.tmp web.sum node.failures traffic
+    fi
     no_boot
     stop
     forget sslocal sslocal.new sslocal.sum xray xray.new xray.sum probe6 probe6.new rules.acl dnsmasq.conf log boot.log lan \
@@ -1018,6 +1026,11 @@ purge() {
     lock
     uninstall
     [ ! -e "$init" ] || die "could not remove startup script"
+    [ ! -d "$run/snapshot.lock" ] || die "backup or restore in progress"
+    for copy in "$run"/snapshot.??????; do
+        [ -d "$copy" ] && [ ! -L "$copy" ] && [ -d "$copy/old" ] && [ -d "$copy/new" ] || continue
+        rm -rf "${copy:?}" || die "cannot delete temporary backup"
+    done
     rm -rf /data/qformifi || die "could not delete /data/qformifi"
     # A power interruption or SIGKILL can interrupt a private settings read.
     for copy in "$run"/settings.[0-9]*; do
@@ -1035,6 +1048,12 @@ purge() {
 mkdir -p "$run" || die "cannot create $run"
 case "$1" in
     start|stop|restart|check|probe|install|uninstall|boot) lock; "$1" ;;
+    web) shift; exec sh "$base/web.sh" "$@" ;;
+    nodes) exec sh "$base/nodes.sh" "${2:-list}" ;;
+    validate-lists)
+        base=$2
+        [ -f "$base/direct.txt" ] && [ -f "$base/proxy.txt" ] || exit 2
+        check_lists ;;
     panel)
         lock
         # shellcheck disable=SC1091
@@ -1042,5 +1061,5 @@ case "$1" in
     status|main|purge) "$1" ;;
     update) exec sh "$base/update.sh" --update ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
-    *) echo "Usage: qformifi install | start | stop | restart | status | version | log | check | update | uninstall | purge"; exit 2 ;;
+    *) echo "Usage: qformifi install | start | stop | restart | status | version | log | check | web | update | uninstall | purge"; exit 2 ;;
 esac

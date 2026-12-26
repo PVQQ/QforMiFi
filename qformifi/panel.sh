@@ -1,6 +1,6 @@
 #!/bin/sh
-# Sourced by qformifi under its service lock. No HTTP listener on the device.
-# Only these fields may cross the SSH connection. No settings file, logs or
+# Sourced by qformifi under its service lock. Shared by HTTPS and SSH.
+# Only these fields may cross the connection. No settings file, logs or
 # node credentials are returned. Lists use byte lengths, never shell syntax.
 # shellcheck disable=SC2154,SC1091
 panel_status() {
@@ -52,7 +52,7 @@ finish_edit() {
     trap '' HUP INT
     trap : TERM
     if [ "$editing" = yes ]; then
-        for file in settings.conf proxy.txt direct.txt; do
+        for file in $changed_files; do
             mv -f "$edit/old/$file" "$base/$file" || rc=8
         done
         if [ "$restarting" = yes ]; then
@@ -69,9 +69,10 @@ panel_save() {
     # The installer takes its own lock before touching persistent files. Do
     # not wait for it while holding the service lock.
     mkdir "$run.install" 2>/dev/null || exit 4
-    editing=no restarting=no edit=''
+    editing=no restarting=no edit='' changed_files='settings.conf proxy.txt direct.txt'
     trap finish_edit EXIT
     trap 'exit 1' HUP INT TERM
+    if [ -d "$run/snapshot.lock" ] && [ "${MIFI_SNAPSHOT:-}" != yes ]; then exit 4; fi
     load
     IFS=' ' read -r stamp route mode pn dn || exit 2
     case "$route" in direct|proxy) ;; *) exit 2 ;; esac
@@ -124,7 +125,46 @@ panel_save() {
     exit 0
 }
 
+# Reuse the installed client for a same-engine node change. The browser
+# supplies only a link, never shell assignments or a configuration path.
+panel_link() {
+    mkdir "$run.install" 2>/dev/null || exit 4
+    editing=no restarting=no edit='' changed_files=settings.conf
+    trap finish_edit EXIT
+    trap 'exit 1' HUP INT TERM
+    if [ -d "$run/snapshot.lock" ] && [ "${MIFI_SNAPSHOT:-}" != yes ]; then exit 4; fi
+    load
+    was_running=no
+    running && was_running=yes
+    if [ -n "${MIFI_REQUIRE_PID:-}" ]; then
+        [ "$was_running" = yes ] && [ "$MIFI_REQUIRE_PID" = "$(pid_of main)" ] || exit 5
+    fi
+    edit=$(mktemp -d "$base/.rules.XXXXXX") || exit 1
+    mkdir "$edit/old" && cp "$base/settings.conf" "$edit/old/settings.conf" || exit 1
+    sh "$base/update.sh" --parse >"$edit/node" || exit 2
+    awk -F= '
+        NR==FNR { replace[$1]=$0; next }
+        $1 in replace { if (!seen[$1]++) print replace[$1]; next }
+        { print }
+        END { for (k in replace) if (!seen[k]) print replace[k] }
+    ' "$edit/node" "$base/settings.conf" >"$edit/settings.conf" || exit 1
+    (expected=$engine; base=$edit; load; [ "$engine" = "$expected" ]) || exit 2
+    check_lists
+    cmp -s "$edit/old/settings.conf" "$base/settings.conf" || exit 5
+    editing=yes
+    mv -f "$edit/settings.conf" "$base/settings.conf" || exit 1
+    if [ "$was_running" = yes ]; then
+        restarting=yes
+        (restart) >/dev/null 2>&1 || exit 1
+    elif [ "${MIFI_SNAPSHOT:-}" != yes ]; then
+        (start) >/dev/null 2>&1 || exit 1
+    fi
+    editing=no
+    exit 0
+}
+
 case "$2" in
+    link) panel_link ;;
     status) panel_status ;;
     rules) panel_rules ;;
     save) panel_save ;;

@@ -4,7 +4,7 @@
 # sh install.sh [--local] [--check] [--stdin | 'ss://...' | 'vless://...']
 # sh install.sh [--local] --wizard
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;
@@ -164,7 +164,7 @@ fetch() {
 
 # Read only the entry for the archive. Do not let a manifest choose local paths.
 verify() {
-    expected=$(awk '$2 == "QforMiFi.tar.gz" && NF == 2 {print $1}' "$tmp/SHA256SUMS")
+    expected=$(awk -v file="${archive:-QforMiFi.tar.gz}" '$2 == file && NF == 2 {print $1}'  "$tmp/SHA256SUMS")
     case "$expected" in *[!0-9a-f]*) return 1 ;; esac
     [ "${#expected}" = 64 ] || return 1
     if command -v sha256sum >/dev/null; then
@@ -201,6 +201,7 @@ rm request
 mkdir /run/qformifi.install 2>/dev/null || reject "Another installer is active. If it was interrupted, reboot and retry."
 trap 'rmdir /run/qformifi.install' EXIT
 trap 'exit 1' HUP INT TERM
+if [ -d /run/qformifi/snapshot.lock ] && [ "${MIFI_SNAPSHOT:-}" != yes ]; then exit 4; fi
 configure_device
 if [ "$action" = check ]; then
     resource_report
@@ -208,6 +209,7 @@ if [ "$action" = check ]; then
 fi
 # Prepare and check everything before touching /data.
 gzip -t probe6.gz
+gzip -t mifiweb.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
 for f in direct.txt proxy.txt; do
     if [ -f $base/$f ]; then cp $base/$f $f; fi
@@ -372,7 +374,17 @@ echo "Starting the proxy. This takes about 20 seconds."
 trap finish EXIT
 for f in $unused; do rm -f "$base/$f"; done
 put 2>$log
+if [ "${MIFI_SNAPSHOT:-}" = yes ]; then
+    # Snapshot restore commits lists and the node library before restarting.
+    "$base/qformifi" check </dev/null >>$log 2>&1
+    exit 0
+fi
 $base/qformifi install </dev/null >>$log 2>&1
+# Emit a new, device-specific password only on the authenticated terminal.
+# Management is optional: a firmware limitation must not break working traffic.
+if ! "$base/qformifi" web activate; then
+    echo "Web unavailable. Check LAN, ports and space. Run $base/qformifi web reset."
+fi
 EOF
 }
 
@@ -553,7 +565,26 @@ wizard_confirm() {
 }
 
 main() {
-    here='' action=install wizard=''
+    here='' action=install wizard='' node='' archive=QforMiFi.tar.gz
+    if [ "${1:-}" = --parse ]; then read_link; return; fi
+    if [ "${1:-}" = --node ]; then
+        IFS= read -r link || die "missing node"
+        case "$link" in
+            ss://*) selected=ss; engine=sslocal ;;
+            vless://*) selected=xray; engine=xray ;;
+            *) exit 2 ;;
+        esac
+        target=${MIFI_BASE:-/data/qformifi}
+        if [ -s "$target/$engine.gz" ]; then
+            printf '%s\n' "$link" | "$target/qformifi" panel link
+            exit $?
+        fi
+        # The background failover policy never downloads or changes engines.
+        [ -z "${MIFI_REQUIRE_PID:-}" ] || exit 5
+        node=$link
+        here=1
+        shift
+    fi
     if [ "${1:-}" = --local ]; then here=1; shift; fi
     if [ "${1:-}" = --wizard ]; then
         [ "$#" = 1 ] || die "--wizard only combines with --local. / 向导只能与 --local 合用。"
@@ -563,7 +594,7 @@ main() {
     fi
     if [ "${1:-}" = --check ]; then action=check; shift; fi
     [ "$#" -le 1 ] || die "usage: sh install.sh [--local] --wizard or sh install.sh [--local] [--check] [--stdin | LINK]"
-    link=${1:-}
+    link=${node:-${1:-}}
     case "$link" in
         --update)
             [ "$action" = install ] || die "cannot combine --check with --update"
@@ -614,7 +645,7 @@ main() {
     trap 'exit 1' HUP INT TERM
 
     mkdir "$tmp/qformifi" || die "cannot create staging folder"
-    if [ -z "$wizard" ] && [ "$action" = install ] && [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
+    if [ -z "$wizard$node" ] && [ "$action" = install ] && [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
         echo "Paste a Shadowsocks or VLESS REALITY Vision link and press Enter."
         echo "To update and keep the server you already set, just press Enter."
         prompt_link
@@ -623,11 +654,26 @@ main() {
 
     # Use the files next to this script if there are any, otherwise download them.
     src=$(dirname "$0")
-    if [ "${1:-}" = --update ] || [ ! -f "$0" ] || [ ! -f "$src/qformifi/sslocal.gz" ]; then
+    if [ -n "$node" ] || [ "${1:-}" = --update ] || [ ! -f "$0" ] ||
+       { [ ! -f "$src/qformifi/sslocal.gz" ] && [ ! -f "$src/qformifi/xray.gz" ]; }; then
         say "downloading"
         mkdir "$tmp/src"
         fetch SHA256SUMS >"$tmp/SHA256SUMS" || die "cannot download SHA256SUMS"
-        fetch QforMiFi.tar.gz >"$tmp/src.tgz" || die "the download failed"
+        if [ "${1:-}" = --update ] && [ -s /data/qformifi/settings.conf ]; then
+            if [ -s /data/qformifi/xray.gz ]; then selected=xray; else selected=ss; fi
+        elif [ -n "$link" ]; then
+            if grep -q "^METHOD='vless'$" "$tmp/qformifi/server.new"; then selected=xray; else selected=ss; fi
+        else selected=''; fi
+        if [ -n "$selected" ] && awk -v f="QforMiFi-$selected.tar.gz" '$2==f {found=1} END {exit !found}' "$tmp/SHA256SUMS"; then
+            archive=QforMiFi-$selected.tar.gz
+        fi
+        if [ -n "$here" ]; then
+            # Reserve staging + extracted files before a mobile update.
+            case "$archive" in *-ss.tar.gz) budget=11000 ;; *-xray.tar.gz) budget=15000 ;; *) budget=24000 ;; esac
+            remaining=$(df -k "$tmp" | awk 'END {print $(NF-2)}')
+            [ "$remaining" -ge "$budget" ] || die "insufficient /run space for download"
+        fi
+        fetch "$archive" >"$tmp/src.tgz" || die "the download failed"
         verify || die "SHA256 verification failed, nothing installed"
         gzip -dc "$tmp/src.tgz" | tar -xf - -C "$tmp/src" || die "the download is damaged"
         rm -f "$tmp/src.tgz"
@@ -645,11 +691,15 @@ main() {
     # copying the extracted archives a second time into the same RAM disk.
     ss='sslocal.gz LICENSE.shadowsocks-rust'
     xr='xray.gz LICENSE.Xray LICENSES.xray.gz'
-    if [ -z "$link" ]; then engines="$ss $xr"
+    if [ -z "$link" ]; then
+        engines=''
+        if [ -f "$src/qformifi/sslocal.gz" ]; then engines=$ss; fi
+        if [ -f "$src/qformifi/xray.gz" ]; then engines="$engines $xr"; fi
+        [ -n "$engines" ] || die "client missing"
     elif grep -q "^METHOD='vless'$" "$tmp/qformifi/server.new"; then engines=$xr
     else engines=$ss; fi
     if [ -n "$wizard" ]; then wizard_confirm; fi
-    for f in qformifi device.sh panel.sh settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
+    for f in qformifi device.sh panel.sh web.sh web-api.sh insights.sh nodes.sh snapshot.sh mifiweb.gz LICENSE.mbedtls settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
         case "$f" in
             *.gz)
                 gzip -t "$src/qformifi/$f" || die "the files are damaged. Download them again."

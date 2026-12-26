@@ -68,5 +68,5 @@ jobs:
         run: |
           version=$(sh qformifi/qformifi version)
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$version" build/release/{QforMiFi.tar.gz,SHA256SUMS,install.sh} \
+          gh release create "$version" build/release/{QforMiFi.tar.gz,QforMiFi-ss.tar.gz,QforMiFi-xray.tar.gz,SHA256SUMS,install.sh} \
             --target "$GITHUB_SHA" --title "QforMiFi $version" --notes-file RELEASE.md --latest

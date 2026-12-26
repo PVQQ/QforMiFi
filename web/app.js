@@ -77,24 +77,72 @@ const words = {
   saved: ['Rules saved.', '规则已保存。'],
   reloaded: ['Rules reloaded.', '已重新读取规则。'],
   large: ['A list exceeds 32 KiB. Shorten the highlighted list.', '名单超过 32 KiB，请缩短标出的名单。'],
-  auth: ['Open the full URL printed by the local manager, including the part after #.', '请打开本地管理程序输出的完整网址，包括 # 后的内容。'],
+  token: ['Open the full URL printed by the local manager, including the part after #.', '请打开本地管理程序输出的完整网址，包括 # 后的内容。'],
   busy: ['Another operation is in progress. Refresh when it finishes.', '另一项操作正在进行。请等待完成后刷新。'],
-  offline: ['Check the local manager and SSH connection, then refresh.', '请检查本地管理程序和 SSH 连接，然后刷新。'],
+  ssh: ['Check the local manager and SSH connection, then refresh.', '请检查本地管理程序和 SSH 连接，然后刷新。'],
   invalid: ['The hotspot rejected these settings. Check the link or list format.', '设置无效，请检查节点链接或名单格式。'],
   conflict: ['Rules changed on the hotspot. Copy your edits before choosing Discard to reload.', '热点上的规则有变动。请先复制你的修改，再点“放弃修改”重新读取。'],
   failed: ['Operation failed. Refresh to check the current service status and available space.', '操作失败，请刷新确认实际服务状态和可用空间。'],
   boot: ['The service was updated and started, but automatic startup failed to register. Refresh to check the status. Check free space on the root partition and reinstall before rebooting.', '服务已更新并启动，但开机自启注册失败。请刷新确认状态，检查根分区可用空间，并在重启设备前重新安装。'],
   timeout: ['Request timed out. Refresh to check the hotspot before trying again.', '请求超时，请刷新确认热点状态后再试。'],
-  recovery: ['Automatic recovery failed. Keep the hotspot powered on. Use SSH to inspect /run/qformifi.*/old or /data/qformifi/.rules.* before making changes. Backups contain secrets. Do not share them.', '自动恢复失败。请保持热点通电，先通过 SSH 检查 /run/qformifi.*/old 或 /data/qformifi/.rules.* 再继续。备份含敏感信息，请勿公开。'],
-  version: ['Download and run the manager matching the hotspot release. Both must be v1.3.0 or newer.', '请下载并运行与热点版本一致的管理程序，两端均需 v1.3.0 或更高版本。'],
-  unavailable: ['Could not read the configuration. Check the installation over SSH.', '无法读取配置，请通过 SSH 检查安装情况。']
+  recovery: ['Automatic recovery failed. Keep the hotspot powered on. Check /run/qformifi.*/old, /data/qformifi/.rules.* and /run/qformifi/snapshot.*/old over SSH. Backups contain credentials. Do not share them.', '自动恢复失败。请保持热点通电，通过 SSH 检查 /run/qformifi.*/old、/data/qformifi/.rules.* 和 /run/qformifi/snapshot.*/old。备份含私密凭据，请勿公开。'],
+  version: ['Download and run the manager matching the hotspot release.', '请下载并运行与热点版本一致的管理程序。'],
+  unavailable: ['Could not read the configuration. Check the installation over SSH.', '无法读取配置，请通过 SSH 检查安装情况。'],
+  wifi: ['Hotspot management', '热点管理'],
+  home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
+  signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
+  loginTip: ['Use the QforMiFi password issued at setup. You can change it in Tools.', '使用安装时生成的 QforMiFi 密码。登录后可在工具中修改。'],
+  password: ['Management password','管理密码'], change: ['Change password','修改管理密码'],
+  new: ['New password','新密码'], repeat: ['Confirm password','再次输入密码'],
+  mismatch: ['Passwords differ.','两次输入不一致。'],
+  changeAsk: ['Sign in again with the new password.','修改后请用新密码重新登录。'],
+  desktopTip: ['For saved servers, diagnostics and backups, open the hotspot’s HTTPS address on its main Wi-Fi.','要管理多节点、诊断网络或备份，请连接主 Wi-Fi 并打开热点的 HTTPS 管理地址。'],
+  auth: ['Check your password or sign in again.','请检查密码或重新登录。'],
+  rate: ['Too many attempts. Try again later.','尝试次数过多，请稍后重试。'],
+  offline: ['Reconnect to the main Wi-Fi and refresh.','请重新连接主 Wi-Fi 并刷新。'],
+  localOut: ['Signed out locally. The session on the hotspot may remain active until it expires.','本机已退出，热点上的会话可能仍有效，稍后会过期。'],
+  pending: ['An operation is still running. Refresh to check progress.','操作仍在进行中，可刷新查看进度。'],
+  traffic: ['Data usage','流量统计'], down: ['Download','下载'], up: ['Upload','上传'],
+  today: ['Today','今日'], month: ['This month','本月'],
+  network: ['Network & power','网络与电源'], battery: ['Battery','电量'], carrier: ['Carrier','运营商'],
+  charging: ['Charging','充电中'], signal: ['Signal','信号'], clients: ['Recent devices','近期设备'],
+  estimate: ['Estimates include the hotspot’s own traffic.','流量包含热点自身用量，仅供参考。'],
+  temperature: ['Temperature','温度'], none: ['No records','暂无记录'],
+  nodeTip: ['Save up to 12 servers. Test measures TCP latency only.','最多保存 12 个节点。测试仅测量 TCP 延迟。'],
+  add: ['Add server','添加节点'], name: ['Server name','节点名称'], edit: ['Edit','编辑'],
+  use: ['Use','启用'], remove: ['Delete','删除'], ping: ['Test','测试'], current: ['Current','当前'],
+  addAsk: ['Save a private link on the hotspot.','将私密节点链接保存在热点上。'],
+  editAsk: ['Leave the link blank to keep it. Select Use after changing a link.','仅改名时链接留空。改链接后请点“启用”切换。'],
+  useAsk: ['Switch to this server and start routing? Changing engines needs internet access.','切换到此节点并启动服务？更换引擎需要联网。'],
+  removeAsk: ['Delete this saved server?','删除该节点？'],
+  failover: ['Automatic failover','自动故障切换'], on: ['Enabled','已开启'], off: ['Disabled','已关闭'],
+  autoSwitch: ['Use a saved server first. After three failed TCP checks a minute apart, try another server of the same type.','请先启用已保存的节点。每分钟检测一次 TCP，连续三次失败后尝试其他同协议节点。'],
+  enable: ['Enable failover','开启故障切换'], disable: ['Disable failover','关闭故障切换'],
+  checks: ['Diagnostics','网络诊断'], checkTip: ['Check the current connection or save a redacted log.','检查当前连接或导出脱敏日志。'],
+  diagnose: ['Run checks','开始诊断'], logs: ['View logs','查看日志'], export: ['Export log','导出日志'],
+  ok: ['Passed','正常'], fail: ['Failed','失败'], service: ['Proxy service','代理服务'], route: ['Route','路由'],
+  security: ['Backup & security','备份与安全'], backup: ['Back up','加密备份'], restore: ['Restore','恢复备份'],
+  backupTip: ['Protect saved servers and rules with a separate backup password.','请用独立的备份密码保护节点和分流规则。'],
+  backupAsk: ['Store the password separately. It cannot be recovered.','请单独保管密码，遗忘后无法找回。'],
+  restoreAsk: ['Replace saved servers and rules with this backup?','用备份覆盖已保存的节点和分流规则？'],
+  passphrase: ['Backup password','备份密码'], file: ['Backup file','备份文件'],
+  secretTip: ['12–128 UTF-8 bytes.','长度为 12–128 个 UTF-8 字节。'],
+  presets: ['Tap to add or remove common domains on the proxy list. Review and save to apply.','点选可添加或移除代理名单中的常用域名，核对后保存生效。'],
+  custom: ['Use lists','按名单'], allDirect: ['All direct','全局直连'], allProxy: ['All proxy','全局代理'],
+  modeTip: ['Local exceptions remain. Return to Use lists to restore your rules.','本地地址仍直连。切回按名单即可恢复原规则。']
 }
+const hot = window.hotspot
+const $all = s => document.querySelectorAll(s)
+const value = k => $(k).value
+const bytes = x => new TextEncoder().encode(x).length
+const set = (id, text) => { $(id).textContent = text || '—' }
+const fields = ['default', 'ipv6', 'direct', 'proxy']
 let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
-const fields = ['default', 'ipv6', 'direct', 'proxy']
-let info, rules, lastRead, action, message, failure, token
+let info, rules, lastRead, action, message, failure, token, selected
 let dirty = false, busy = false, reveal = false, writing = false
-
+let signed = !hot, tab = 'home', mode = 'custom'
+let stats, nodes, checks, log, lastStats, polling, latency = {}
 // Keep only the local session token across reloads. Never save a server link.
 function readToken() {
   const fragment = location.hash.slice(1)
@@ -108,6 +156,7 @@ function readToken() {
 }
 
 async function request(name, body = {}) {
+  if (hot) return hot.request(name, body)
   if (!token) throw 'auth'
   const res = await fetch('/api/' + name, {
     method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -147,73 +196,288 @@ function showStatus() {
   $('toggle').querySelector('span').textContent = t($('toggle').dataset.action)
 }
 
+// A global mode keeps a reversible, commented copy of both lists on the device.
+// Only unwrap our exact format. Hand-edited lists always remain visible.
+const admin = 'mobile.hotspot\nhotspot.webui\n'
+function draft() {
+  const d = Object.fromEntries(fields.map(k => [k, value(k)]))
+  if (mode !== 'custom') {
+    const hide = x => x.replace(/^/gm, '#|')
+    d.direct = admin + hide(d.direct)
+    d.proxy = '# qfm ' + d.default + '\n' + hide(d.proxy)
+    d.default = mode === 'allDirect' ? 'direct' : 'proxy'
+  }
+  return d
+}
+function fill(d) {
+  rules = {...d}
+  for (const k of fields) rules[k] = d[k].replace(/\r\n?/g,'\n')
+  for (const k of fields) $(k).value = rules[k]
+  mode = 'custom'
+  const m = /^# qfm (direct|proxy)\n/.exec(rules.proxy)
+  if (!m || !rules.direct.startsWith(admin)) return
+  const a = rules.direct.slice(admin.length), b = rules.proxy.slice(m[0].length)
+  if (a.split('\n').concat(b.split('\n')).every(x => x.startsWith('#|'))) {
+    mode = rules.default === 'direct' ? 'allDirect' : 'allProxy'
+    $('default').value = m[1]
+    $('direct').value = a.replace(/^#\|/gm, '')
+    $('proxy').value = b.replace(/^#\|/gm, '')
+  }
+}
+const presets = {
+  Spotify:'spotify.com spotifycdn.com spotifycdn.net scdn.co pscdn.co spoti.fi',
+  YouTube:'youtube.com youtu.be ytimg.com googlevideo.com youtube-nocookie.com youtubei.googleapis.com',
+  Netflix:'netflix.com netflix.net nflxvideo.net nflxso.net nflximg.net nflxext.com',
+  'Disney+':'disneyplus.com disney-plus.net bamgrid.com dssott.com',
+  ChatGPT:'chatgpt.com openai.com oaistatic.com oaiusercontent.com',
+  Google:'google.com googleapis.com googleusercontent.com gstatic.com gmail.com'
+}
+const entry = x => x.split('#')[0].trim().toLowerCase().replace(/^\*?\./,'')
+for (const [name,list] of Object.entries(presets)) {
+  const b = document.createElement('button')
+  b.textContent = name
+  b.items = list.split(' ')
+  b.onclick = () => {
+    const lines = value('proxy').split('\n'), have = new Set(lines.map(entry))
+    const add = b.items.filter(x => !have.has(x))
+    if (add.length) {
+      const old = value('proxy')
+      $('proxy').value = old + (old && !old.endsWith('\n') ? '\n' : '') + add.join('\n') + '\n'
+    } else {
+      $('proxy').value = lines.filter(x => !b.items.includes(entry(x))).join('\n')
+    }
+    $('edit').oninput()
+  }
+  $('presets').append(b)
+}
 function editor() {
-  dirty = !!rules && fields.some(k => $(k).value !== rules[k])
+  const d = draft()
+  dirty = !!rules && fields.some(k => d[k] !== rules[k])
   let large = false
-  for (const k of ['direct', 'proxy']) {
-    const list = $(k).value
-    const invalid = new TextEncoder().encode(list).length > 32768
+  for (const k of ['direct','proxy']) {
+    const invalid = bytes(d[k]) > 32768
     large ||= invalid
     $(k).setAttribute('aria-invalid', String(invalid))
-    $(k + 'Count').textContent = rules ? list.split('\n').filter(line => /^[^#\s]/.test(line.trim())).length : '—'
+    const entries = value(k).split('\n').map(entry).filter(Boolean)
+    set(k + 'Count', rules ? String(entries.length) : '')
+    if (k === 'proxy') {
+      const have = new Set(entries)
+      for (const b of $('presets').children) b.setAttribute('aria-pressed', b.items.every(x => have.has(x)))
+    }
   }
-  $('defaultTip').textContent = rules ? t($('default').value + 'Tip') : ''
-  $('ipv6Tip').textContent = rules ? t(($('ipv6').value === 'proxy' ? 'force' : $('ipv6').value) + 'Tip') : ''
+  for (const b of $all('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode)
+  $('lists').hidden = $('policy').hidden = mode !== 'custom'
+  $('modeTip').hidden = mode === 'custom'
+  $('defaultTip').textContent = rules ? t(value('default') + 'Tip') : ''
+  $('ipv6Tip').textContent = rules ? t((value('ipv6') === 'proxy' ? 'force' : value('ipv6')) + 'Tip') : ''
   $('dirty').hidden = !dirty
   $('tip').textContent = large ? t('large') : dirty ? t('lock') : ''
   $('edit').disabled = busy || !rules
   $('refresh').disabled = busy
-  for (const key of ['toggle', 'restart', 'update', 'switch']) $(key).disabled = busy || !info || dirty
+  for (const b of $all('[data-action],#list button')) b.disabled = busy || !info || dirty
   if (!info?.running) $('restart').disabled = true
   $('save').disabled = busy || !info || !dirty || large
   $('discard').disabled = busy || !dirty
+  $('add').disabled ||= nodes?.nodes.length >= 12
+  $('failover').disabled ||= !nodes
+  for (const b of $all('nav button')) b.disabled = busy
+  $('logout').disabled = busy || dirty
+}
+const reason = {
+  'carrier probe failed':'运营商探测失败',
+  'server probe failed':'节点探测失败',
+  'no global LAN IPv6 or default route':'缺少公网 IPv6 或默认路由',
+  'probe failed or timed out':'探测失败或超时',
+  'IPv6 TPROXY unavailable':'内核不支持 IPv6 TPROXY',
+  'IPv6 listener unavailable':'IPv6 监听不可用',
+  'IPv6 policy routing or TPROXY unavailable':'IPv6 策略路由或 TPROXY 不可用',
+  'probe unavailable':'无法启动探测',
+  'TCP and UDP passed':'TCP 和 UDP 均通过',
+  checking:'正在检测'
+}
+function el(parent, tag, text, cls='') {
+  const o = document.createElement(tag)
+  o.textContent = text
+  o.className = cls
+  parent.append(o)
+  return o
+}
+function pair(box,k,v,c) {
+  el(box,'dt',k)
+  el(box,'dd',v || '—',c)
+}
+function data(n) {
+  if (!Number.isFinite(n) || n < 0) return '—'
+  const k = Math.min(4,Math.floor(Math.log2(Math.max(n,1))/10))
+  return +(n / 1024**k).toFixed(k ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB','TiB'][k]
+}
+function showStats() {
+  const s = stats || {}
+  for (const id of ['usage','speed','cell','clients']) $(id).replaceChildren()
+  const unit = (n,u) => Number.isFinite(n) ? n + u : ''
+  set('live', lastStats?.toLocaleTimeString(zh?'zh-CN':'en-GB'))
+  for (const [k,n,g] of [['down',s.rxRate,'↓'],['up',s.txRate,'↑']]) {
+    const row = el($('speed'),'div','')
+    el(row,'span',t(k))
+    el(row,'b',g)
+    row.append(Number.isFinite(n) ? data(n) + '/s' : '—')
+  }
+  for (const k of ['today','month']) pair($('usage'), t(k), data(s[k]))
+  const detail = s.reason6 || info?.reason6
+  if (info?.running && info.ipv6 === 'auto') pair($('usage'),'IPv6',zh && reason[detail] || detail)
+  set('radio',s.radio)
+  pair($('cell'),t('carrier'),s.carrier)
+  pair($('cell'),t('signal'),unit(s.signal,' dBm'))
+  pair($('cell'),t('battery'),[unit(s.battery,'%'), s.charging && t('charging')].filter(Boolean).join(' · '))
+  pair($('cell'),t('temperature'),unit(s.temperature,' °C'))
+  const clients = s.clients || []
+  document.querySelector('summary').textContent = t('clients') + (s.clients ? ' · '+clients.length : '')
+  if (!clients.length) el($('clients'),'dt',t('none'))
+  for (const c of clients) pair($('clients'),c.ip,[c.name,c.mac].filter(Boolean).join(' · '))
+}
+function showNodes() {
+  const list = $('list')
+  list.replaceChildren()
+  for (const n of nodes?.nodes || []) {
+    const row = el(list,'div','','item')
+    const card = el(row,'div','')
+    el(card,'strong',n.name)
+    const ms = latency[n.id]
+    el(card,'small',[n.active && t('current'), n.engine === 'ss' ? 'Shadowsocks' : 'VLESS', ms === -1 ? t('fail') : Number.isFinite(ms) && ms+' ms'].filter(Boolean).join(' · '),n.active?'active':'')
+    for (const k of ['ping','use','edit','remove']) {
+      if (n.active && ['remove','use'].includes(k)) continue
+      const b = el(row,'button',t(k), k==='use'?'accent':'')
+      b.onclick = () => k==='ping' ? run('ping',{id:n.id}) : ask(k,n)
+    }
+  }
+  set('failover', t(nodes?.auto?'on':'off'))
+  $('failover').setAttribute('aria-pressed',!!nodes?.auto)
+}
+function showTools() {
+  const box = $('checks')
+  box.hidden = !checks
+  box.replaceChildren()
+  if (checks) {
+    for (const k of ['service','firewall','route','dns','node']) {
+      const name = {dns:'DNS',node:t('server')}[k] || t(k)
+      pair(box,name,t(checks[k]), checks[k])
+    }
+    const d = checks.reason6
+    pair(box,'IPv6',zh && reason[d] || d)
+  }
+  $('log').textContent = log || ''
+  $('log').hidden = $('export').hidden = !log
 }
 
 function render() {
   document.documentElement.lang = zh ? 'zh-CN' : 'en'
-  $('refresh').setAttribute('aria-label', t('refresh'))
-  document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t))
-  $('notice').hidden = !message && !failure
+  for (const b of $all('[data-t]')) b.textContent = t(b.dataset.t)
+  set('local',t(hot?'wifi':'local'))
+  for (const k of ['refresh','logout']) $(k).setAttribute('aria-label',t(k))
+  $('logout').hidden = !hot || !signed
+  $('login').hidden = signed || !hot
+  $('login').querySelector('button').disabled = busy
+  $('refresh').hidden = !signed
+  $('desktopTip').hidden = !!hot
+  $('stats').hidden = !hot
+  document.querySelector('nav').hidden = !hot || !signed
+  for (const b of $all('[data-tab]')) {
+    const k = b.dataset.tab
+    b.setAttribute('aria-current', k===tab)
+    $(k).hidden = !signed || (hot ? k!==tab : !['home','routes'].includes(k))
+  }
+  $('notice').hidden = !message && !failure && !(dirty && tab!=='routes' && hot)
   $('notice').className = failure ? 'error' : busy ? 'pending' : ''
-  $('notice').textContent = [message, failure].filter(Boolean).map(t).join(' ')
+  $('notice').textContent = [message,failure].filter(Boolean).map(t).join(' ') || t('lock')
   showStatus()
+  if (hot) { showStats(); showNodes(); showTools() }
   editor()
 }
-
+function wipe() {
+  signed = dirty = false
+  tab = 'home'
+  info = nodes = stats = rules = checks = log = lastRead = lastStats = null
+  message = null
+  latency = {}
+  for (const k of fields) $(k).value = ''
+  clearSecret()
+}
+function download(file,name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(file)
+  a.download = 'QforMiFi-' + name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href),30000)
+}
+function error(err) {
+  const code = typeof err === 'string' && Object.hasOwn(words,err) ? err : 'offline'
+  return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
+}
+async function readings() {
+  stats = await request('stats')
+  lastStats = new Date()
+}
 async function run(name, payload) {
   if (busy) return
   busy = true
-  writing = !['refresh', 'discard'].includes(name)
+  writing = !['refresh','discard','login','logs','diagnose','ping'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
   reveal = false
+  if (name==='logout') wipe()
   render()
   try {
-    if (writing) {
-      await request(name, payload)
-      message = name === 'save' ? 'saved' : 'done'
-      if (name === 'save') rules = null
+    if (polling) await polling
+    if (!['refresh','discard'].includes(name)) {
+      const result = await request(name,payload)
+      message = writing ? 'done' : null
+      if (name === 'logout' || name === 'password') return wipe()
+      if (name === 'backup') {
+        download(result.file,'backup.qfm')
+        return
+      }
+      if (name === 'ping') { latency[payload.id] = result.ms; return }
+      if (name === 'logs') { log = result.text || t('none'); return }
+      if (name === 'diagnose') { checks = result; return }
+      if (name === 'save') { rules = null; message = 'saved' }
+      if (name === 'restore') rules = null
+      latency = {}
+    }
+    if (hot && name==='refresh') {
+      const job = await request('job')
+      if (job.state==='running') {
+        signed = true
+        info = lastRead = stats = lastStats = null
+        message = 'pending'
+        return
+      }
+      if (job.state==='failed') failure = error(job.error || 'failed')
     }
     info = await request('status')
+    signed = true
     lastRead = new Date()
-    if (!dirty || name === 'discard' || name === 'save') {
-      const fresh = await request('rules')
-      rules = fresh
-      fields.forEach(k => {
-        $(k).value = fresh[k]
-        rules[k] = $(k).value // Textareas normalize CRLF.
-      })
+    if (hot && tab==='home') await readings()
+    if (hot && tab==='nodes') nodes = await request('nodes')
+    if ((!hot || tab==='routes') && (!dirty || name==='discard' || name==='save')) {
+      fill(await request('rules'))
     }
     if (!writing) message = name === 'discard' ? 'reloaded' : null
   } catch (err) {
-    if (message === 'waiting' || message === 'reading') message = null
-    failure = typeof err === 'string' && Object.hasOwn(words, err) ? err : 'offline'
-    // A rejected edit can be corrected immediately. Keep drafts across outages.
-    if (!['invalid', 'conflict', 'busy'].includes(failure)) {
-      info = lastRead = null
+    if (message==='waiting' || message==='reading') message=null
+    failure = error(err)
+    if (name==='logout') {
+      failure = err==='auth' ? null : 'localOut'
+      return wipe()
+    }
+    if (hot && failure==='auth') {
+      if (!signed && name==='refresh') failure = null
+      wipe()
+    } else if (name==='ping') latency[payload.id] = -1
+    else if (!['invalid','conflict','busy','rate'].includes(failure)) {
+      info = lastRead = stats = lastStats = null
       if (!dirty || !rules) {
         rules = null
-        for (const key of fields) $(key).value = ''
+        for (const k of fields) $(k).value = ''
       }
     }
   } finally {
@@ -222,65 +486,114 @@ async function run(name, payload) {
   }
 }
 
-function ask(name) {
-  action = name
-  $('title').textContent = $('proceed').textContent = t(name)
-  $('explain').textContent = t(name === 'save' && !info.running ? 'saveStopped' : name + 'Ask')
-  $('node').hidden = name !== 'switch'
-  $('proceed').disabled = name === 'switch'
-  $('link').value = ''
-  $('linkError').hidden = true
-  $('recommend').textContent = !info || info.recommend === 'unknown' ? '' : t(info.recommend)
-  $('confirm').showModal()
-  if (name === 'switch') $('link').focus()
-}
+// Limit live sampling to a minute of visible use so it cannot keep an idle
+// session authenticated indefinitely. Navigation and writes share the API.
+if (hot) setInterval(() => {
+  if (document.hidden || tab!=='home' || busy || polling || !info ||
+      $('confirm').open || Date.now() - lastRead > 60000) return
+  polling = readings().then(showStats).catch(err => {
+    stats = lastStats = null
+    if (err==='auth') { wipe(); render() }
+    else showStats()
+  }).finally(() => { polling=null })
+},5000)
 
-for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => ask(b.dataset.action)
-$('language').onclick = () => { zh = !zh; render() }
-$('refresh').onclick = () => run('refresh')
-$('reveal').onclick = () => { reveal = !reveal; showStatus() }
-$('edit').oninput = () => {
-  if (message && !failure) {
-    message = null
-    $('notice').hidden = true
+function clearSecret() {
+  for (const k of ['password','current','secret','repeat','link','file','name']) $(k).value = ''
+  $('confirm').close()
+  selected = null
+}
+function ask(name,n) {
+  if (busy) return
+  clearSecret()
+  action = name
+  selected = n
+  const key = name==='failover' ? nodes.auto?'disable':'enable' : name
+  set('title', t(key) + (n ? ' · '+n.name : ''))
+  set('proceed',t(key))
+  set('explain',t(name==='failover'?'autoSwitch':name==='save' && !info.running?'saveStopped':name+'Ask'))
+  $('nameBox').hidden = !['add','edit'].includes(name)
+  $('name').value = n?.name || ''
+  $('node').hidden = $('nameBox').hidden && name!=='switch'
+  $('recommend').textContent = !info || info.recommend==='unknown' ? '' : t(info.recommend)
+  $('fileBox').hidden = name!=='restore'
+  $('currentBox').hidden = name!=='change'
+  $('secretBox').hidden = !['change','backup','restore'].includes(name)
+  $('repeatBox').hidden = name==='restore'
+  set('secretTitle',t(name==='change'?'new':'passphrase'))
+  validate()
+  $('confirm').showModal()
+  $('confirm').querySelector('div:not([hidden]) > input')?.focus()
+}
+function validate() {
+  const link = value('link').trim(), name = value('name').trim(), pass = value('secret')
+  const valid = action==='edit' && !link || /^(ss|vless):\/\/[^#\s]+(#.*)?$/.test(link) && bytes(link)<=8192
+  $('linkError').hidden = !link || valid
+  const mismatch = !$('repeatBox').hidden && pass!==value('repeat')
+  $('mismatch').hidden = !mismatch || !value('repeat')
+  $('proceed').disabled = !$('node').hidden && !valid ||
+    !$('nameBox').hidden && (!name || bytes(name)>96 || /\p{Cc}/u.test(name)) ||
+    !$('fileBox').hidden && !$('file').files.length ||
+    !$('currentBox').hidden && !value('current') ||
+    !$('secretBox').hidden && (mismatch || bytes(pass)<12 || bytes(pass)>128 || /\p{Cc}/u.test(pass))
+}
+function submit() {
+  const link = value('link').trim()
+  const id = selected?.id || 0
+  const passphrase = value('secret')
+  switch(action) {
+    case 'save': return run('save', {...draft(),revision:rules.revision})
+    case 'switch': return run(action,{link})
+    case 'add': case 'edit': return run('put',{id,name:value('name').trim(),link})
+    case 'remove': case 'use': return run(action,{id})
+    case 'failover': return run('auto',{enabled:!nodes.auto})
+    case 'change': return run('password',{password:value('current'),newPassword:passphrase})
+    case 'backup': return run(action,{passphrase})
+    case 'restore': return run(action,{passphrase,file:$('file').files[0]})
+    default: return run(action)
   }
+}
+for (const b of $all('[data-action]')) b.onclick = () =>
+  ['diagnose','logs'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
+for (const b of $all('[data-mode]')) b.onclick = () => { mode=b.dataset.mode; $('edit').oninput() }
+for (const b of $all('[data-tab]')) b.onclick = () => {
+  tab=b.dataset.tab
+  run('refresh')
+}
+$('login').onsubmit = e => {
+  e.preventDefault()
+  run('login',{password:value('password')})
+  $('password').value = ''
+}
+$('logout').onclick = () => run('logout')
+$('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')
+$('language').onclick = () => { zh=!zh; render() }
+$('refresh').onclick = () => run('refresh')
+$('reveal').onclick = () => { reveal=!reveal; showStatus() }
+$('edit').oninput = () => {
+  if (message && !failure) { message=null; $('notice').hidden=true }
   editor()
 }
-$('cancel').onclick = () => { $('link').value = ''; $('confirm').close() }
-$('confirm').oncancel = () => { $('link').value = '' }
-$('link').oninput = () => {
-  const link = $('link').value.trim()
-  const valid = /^(ss|vless):\/\/[^#\s]+(#.*)?$/.test(link) && new TextEncoder().encode(link).length <= 8192
-  $('proceed').disabled = !valid
-  $('linkError').hidden = !link || valid
-}
-$('proceed').onclick = () => {
-  let payload
-  if (action === 'save') {
-    payload = {revision: rules.revision}
-    fields.forEach(k => payload[k] = $(k).value)
-  } else if (action === 'switch') {
-    payload = {link: $('link').value.trim()}
-    $('link').value = ''
-  }
-  $('confirm').close()
-  run(action, payload)
-}
+$('confirm').oninput = $('file').onchange = validate
+$('cancel').onclick = $('confirm').oncancel = clearSecret
+$('proceed').onclick = () => { submit(); clearSecret() }
 addEventListener('beforeunload', e => {
   if (dirty || writing) { e.preventDefault(); e.returnValue = true }
 })
 addEventListener('pagehide', () => {
-  $('link').value = ''
-  $('confirm').close()
+  clearSecret()
   reveal = false
-  showStatus()
+  if (hot) wipe()
+  render()
 })
-// Pasting the full URL into an already open tab may only change its fragment.
-addEventListener('hashchange', () => {
-  if (!location.hash) return
-  if (dirty || busy) return location.reload()
+if (hot) addEventListener('pageshow', e => { if (e.persisted) run('refresh') })
+else {
+  addEventListener('hashchange', () => {
+    if (!location.hash) return
+    if (dirty || busy) return location.reload()
+    token = readToken()
+    run('refresh')
+  })
   token = readToken()
-  run('refresh')
-})
-token = readToken()
+}
 run('refresh')

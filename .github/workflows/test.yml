@@ -20,6 +20,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk
           python3 -m pip install 'playwright==1.56.0'
+          sh tools/build-web.sh native
+          python3 tests/https.py --browser
           WEB_SCREENSHOTS=build/screens python3 tests/browser.py
       - uses: actions/upload-artifact@v7
         with:
@@ -37,6 +39,15 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: false
+      - name: Build and exercise the embedded HTTPS manager
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf qemu-user
+          sh tools/build-web.sh
+          sh tools/build-web.sh native
+          mkdir build/web-smoke
+          (cd build/web-smoke && qemu-arm -cpu cortex-a7 ../mifiweb-arm identity 127.0.0.1)
+          test "$(wc -c <qformifi/mifiweb.gz)" -lt 409600
       - name: Test DNS and routing, build Xray from pinned sources
         run: |
           gofmt -d xray
@@ -47,10 +58,17 @@ jobs:
       - name: Verify both clients, manager and device guides
         run: |
           sh package.sh
-          (cd build/release && sha256sum install.sh QforMiFi.tar.gz SHA256SUMS)
+          (cd build/release && sha256sum install.sh QforMiFi.tar.gz QforMiFi-ss.tar.gz QforMiFi-xray.tar.gz SHA256SUMS)
           tar -xzf build/release/QforMiFi.tar.gz -C build
-          for path in install.sh manage.py web/* hardware/* docs/*.md tools/* xray/*.go qformifi/*; do
+          for path in install.sh manage.py web/* device/* hardware/* docs/*.md tools/* xray/*.go qformifi/*; do
             cmp "$path" build/QforMiFi-*/"$path"
+          done
+          for engine in ss xray; do
+            tar -tzf "build/release/QforMiFi-$engine.tar.gz" >build/members
+            grep -q '/qformifi/mifiweb.gz$' build/members
+            if [ "$engine" = ss ]; then want=sslocal other=xray; else want=xray other=sslocal; fi
+            grep -q "/qformifi/$want.gz$" build/members
+            if grep -q "/qformifi/$other.gz$" build/members; then exit 1; fi
           done
           # The storage budget includes the client, installer, licenses and lists.
           mkdir build/profile
@@ -73,6 +91,8 @@ jobs:
             qformifi/LICENSE.Xray
             qformifi/LICENSES.xray.gz
             build/xray-amd64
+            build/mifiweb
+            qformifi/mifiweb.gz
           compression-level: 0
           if-no-files-found: error
   xray:
@@ -113,7 +133,7 @@ jobs:
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
-        run: shellcheck -e SC2016 tools/build-probe6.sh tools/build-xray.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qformifi/qformifi qformifi/device.sh qformifi/panel.sh tests/device.sh tests/wizard.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh tests/xray-network.sh
+        run: shellcheck -e SC2016 tools/build-web.sh tools/build-probe6.sh tools/build-xray.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qformifi/qformifi qformifi/*.sh tests/device.sh tests/wizard.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh tests/xray-network.sh
       - name: Check the read-only hotspot report
         run: |
           shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
@@ -121,6 +141,7 @@ jobs:
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
+              for test in nodes insights snapshot; do SH="$sh" sh "tests/$test.sh"; done
               for awk in 'busybox awk' mawk gawk original-awk; do SH=$sh AWK=$awk tests/unit.sh; done
           done
       - name: Rebuild and test the ARMv7 IPv6 probe

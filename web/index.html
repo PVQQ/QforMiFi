@@ -1,178 +1,274 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <title>QforMiFi</title>
-  <link rel="stylesheet" href="/style.css">
-  <script defer src="/app.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>QforMiFi</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/device.js"></script>
+<script defer src="/app.js"></script>
 </head>
 <body>
-  <header>
-    <div class="wrap bar">
-      <div class="brand">
-        <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
-          <rect width="40" height="40" rx="12" fill="currentColor"/>
-          <path d="M31 30l-7-7M29 19a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" stroke="white" stroke-width="3.5"/>
-          <circle cx="19" cy="19" r="3" fill="#9df3c5"/>
-        </svg>
-        QforMiFi
-      </div>
-      <span class="local" data-t="local"></span>
-      <time id="time"></time>
-      <button id="refresh" class="plain">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
-        <span data-t="refresh"></span>
-      </button>
-      <button id="language" class="plain">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
-        <span data-t="language"></span>
-      </button>
-    </div>
-  </header>
-  <noscript>Enable JavaScript to manage QforMiFi. 请启用 JavaScript。</noscript>
-  <main class="wrap">
-    <div id="notice" role="status" aria-atomic="true" hidden></div>
-    <section class="device" aria-labelledby="model">
-      <div class="overview">
-        <svg class="art" viewBox="0 0 256 208" aria-hidden="true">
-          <defs>
-            <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
-              <stop stop-color="#4f9894"/><stop offset="1" stop-color="#21505b"/>
-            </linearGradient>
-          </defs>
-          <g stroke="#abf7dd" opacity=".14">
-            <circle cx="132" cy="106" r="97"/><circle cx="132" cy="106" r="122"/>
-            <circle cx="132" cy="106" r="147"/><circle cx="132" cy="106" r="172"/>
-          </g>
-          <g transform="matrix(.97 .3 -.52 .78 90 29)">
-            <rect y="18" width="161" height="116" rx="27" fill="#092e37" opacity=".5"/>
-            <rect y="12" width="161" height="116" rx="27" fill="#133c47" stroke="#639794"/>
-            <rect width="161" height="116" rx="27" fill="url(#face)" stroke="#9ed7c8"/>
-            <rect x="40" y="26" width="81" height="55" rx="9" fill="#103740" stroke="#6da9a5"/>
-            <path d="M60 50q20-18 40 0m-33 8q13-12 26 0m-19 8q6-6 12 0" stroke="#affbd7" stroke-width="5"/>
-            <path d="M74 99h13" stroke="#8df6be" stroke-width="4"/>
-            <path d="M73 122h15" stroke="#041f28" stroke-width="4"/>
-          </g>
-        </svg>
-        <div class="state"><span id="running" class="pill">—</span><span id="code"></span></div>
-        <h1 id="model">QforMiFi</h1>
-        <div class="version">
-          <span id="version">—</span>
-          <button id="update" class="text" data-action="update" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-            <span data-t="update"></span>
-          </button>
-        </div>
-        <div class="actions">
-          <button id="toggle" data-action="start" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5.5a9 9 0 1 0 10 0"/></svg>
-            <span></span>
-          </button>
-          <button id="restart" data-action="restart" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v6h6M3 9a9 9 0 1 1 .3 7"/></svg>
-            <span data-t="restart"></span>
-          </button>
-        </div>
-      </div>
-      <div class="server">
-        <div class="bar">
-          <h2 data-t="server"></h2>
-          <button class="text" data-action="switch" id="switch" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-4-4M21 17H3l4 4"/></svg>
-            <span data-t="switch"></span>
-          </button>
-        </div>
-        <strong id="engine">—</strong>
-        <div class="address">
-          <code id="address">—</code>
-          <button id="reveal" class="text" disabled></button>
-        </div>
-        <dl>
-          <dt data-t="memory"></dt><dd id="memory">—</dd>
-          <dt data-t="available"></dt><dd id="available">—</dd>
-          <dt data-t="storage"></dt><dd id="storage">—</dd>
-        </dl>
-      </div>
-      <div class="metrics">
-        <div>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
-          <span data-t="client"></span><b id="client">—</b>
-        </div>
-        <div>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2q4 3 8 3v7q0 6-8 10-8-4-8-10V5q4 0 8-3ZM8 12l3 3 5-6"/></svg>
-          <span data-t="firewall"></span><b id="firewall">—</b>
-        </div>
-        <div>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
-          <span>IPv6</span><b id="active6">—</b>
-        </div>
-        <div>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5.5a9 9 0 1 0 10 0"/></svg>
-          <span data-t="startup"></span><b id="boot">—</b>
-        </div>
-      </div>
-    </section>
-    <section class="routing" aria-labelledby="routing">
-      <div class="bar">
-        <h2 id="routing" data-t="routing"></h2>
-        <span id="dirty" data-t="dirty" hidden></span>
-      </div>
-      <fieldset id="edit" disabled>
-        <div class="pair">
-          <div>
-            <label for="default" data-t="default"></label>
-            <select id="default">
-              <option value="direct" data-t="direct"></option>
-              <option value="proxy" data-t="proxy"></option>
-            </select>
-            <p id="defaultTip"></p>
-          </div>
-          <div>
-            <label for="ipv6">IPv6</label>
-            <select id="ipv6">
-              <option value="auto" data-t="auto"></option>
-              <option value="block" data-t="block"></option>
-              <option value="proxy" data-t="force"></option>
-            </select>
-            <p id="ipv6Tip"></p>
-          </div>
-        </div>
-        <div class="pair">
-          <div>
-            <label for="direct"><span data-t="directList"></span><b id="directCount"></b></label>
-            <textarea id="direct" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="format keep"></textarea>
-          </div>
-          <div>
-            <label for="proxy"><span data-t="proxyList"></span><b id="proxyCount"></b></label>
-            <textarea id="proxy" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="format"></textarea>
-          </div>
-        </div>
-        <p id="format" data-t="format"></p>
-        <p id="keep" data-t="keep"></p>
-        <div class="bar bottom">
-          <p id="tip" role="status"></p>
-          <button id="discard" data-action="discard" data-t="discard" disabled></button>
-          <button id="save" class="accent" data-action="save" data-t="save" disabled></button>
-        </div>
-      </fieldset>
-    </section>
-  </main>
-  <dialog id="confirm" aria-labelledby="title" aria-describedby="explain">
-    <h2 id="title"></h2>
-    <p id="explain"></p>
-    <div id="node" hidden>
-      <label for="link" data-t="link"></label>
-      <input id="link" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="ss://…  /  vless://…" aria-describedby="linkTip linkError">
-      <p id="linkError" role="status" data-t="linkError" hidden></p>
-      <p id="linkTip" data-t="linkTip"></p>
-      <p id="recommend"></p>
-    </div>
-    <div class="actions">
-      <button id="cancel" data-t="cancel" autofocus></button>
-      <button id="proceed" class="accent"></button>
-    </div>
-  </dialog>
+<header>
+<div class="wrap bar">
+<div class="brand">
+<svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+<rect width="40" height="40" rx="12" fill="currentColor"/>
+<path d="M31 30l-7-7M29 19a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z" stroke="white" stroke-width="3.5"/>
+<circle cx="19" cy="19" r="3" fill="#9df3c5"/>
+</svg>
+QforMiFi
+</div>
+<span id="local" class="local" data-t="local"></span>
+<time id="time"></time>
+<button id="refresh" class="plain" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
+<span data-t="refresh"></span>
+</button>
+<button id="language" class="plain">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+<span data-t="language"></span>
+</button>
+<button id="logout" class="plain" hidden>
+<svg viewBox="0 0 24 24"><path d="M10 3H4v18h6M9 12h12l-5-5m5 5-5 5"/></svg>
+</button>
+</div>
+</header>
+<noscript>Enable JavaScript to manage QforMiFi. 请启用 JavaScript。</noscript>
+<main class="wrap">
+<div id="notice" role="status" aria-atomic="true" hidden></div>
+<form id="login" hidden>
+<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></svg>
+<h2 data-t="signin"></h2>
+<p data-t="loginTip"></p>
+<label for="password" data-t="password"></label>
+<input id="password" type="password" required autocomplete="current-password">
+<button class="accent" data-t="login"></button>
+</form>
+<nav hidden>
+<button data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-7v-6h-4v6H3Z"/></svg><span data-t="home"></span></button>
+<button data-tab="nodes"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h1m-1 10h1"/></svg><span data-t="nodes"></span></button>
+<button data-tab="routes"><svg viewBox="0 0 24 24"><path d="M4 5h16m-4-4 4 4-4 4M4 19h16l-4-4m4 4-4 4M8 5v9q0 5 5 5"/></svg><span data-t="routes"></span></button>
+<button data-tab="tools"><svg viewBox="0 0 24 24"><path d="M3 7h11m5 0h2M3 17h2m5 0h11"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg><span data-t="tools"></span></button>
+</nav>
+<div id="home" hidden>
+<section class="device" aria-labelledby="model">
+<div class="overview">
+<svg class="art" viewBox="0 0 256 208" aria-hidden="true">
+<defs>
+<linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+<stop stop-color="#4f9894"/><stop offset="1" stop-color="#21505b"/>
+</linearGradient>
+</defs>
+<g stroke="#abf7dd" opacity=".14">
+<circle cx="132" cy="106" r="97"/><circle cx="132" cy="106" r="122"/>
+<circle cx="132" cy="106" r="147"/><circle cx="132" cy="106" r="172"/>
+</g>
+<g transform="matrix(.97 .3 -.52 .78 90 29)">
+<rect y="18" width="161" height="116" rx="27" fill="#092e37" opacity=".5"/>
+<rect y="12" width="161" height="116" rx="27" fill="#133c47" stroke="#639794"/>
+<rect width="161" height="116" rx="27" fill="url(#face)" stroke="#9ed7c8"/>
+<rect x="40" y="26" width="81" height="55" rx="9" fill="#103740" stroke="#6da9a5"/>
+<path d="M60 50q20-18 40 0m-33 8q13-12 26 0m-19 8q6-6 12 0" stroke="#affbd7" stroke-width="5"/>
+<path d="M74 99h13" stroke="#8df6be" stroke-width="4"/>
+<path d="M73 122h15" stroke="#041f28" stroke-width="4"/>
+</g>
+</svg>
+<div class="state"><span id="running" class="pill">—</span><span id="code"></span></div>
+<h1 id="model">QforMiFi</h1>
+<div class="version">
+<span id="version">—</span>
+<button id="update" class="text" data-action="update" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+<span data-t="update"></span>
+</button>
+</div>
+<div class="actions">
+<button id="toggle" data-action="start" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5.5a9 9 0 1 0 10 0"/></svg>
+<span></span>
+</button>
+<button id="restart" data-action="restart" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v6h6M3 9a9 9 0 1 1 .3 7"/></svg>
+<span data-t="restart"></span>
+</button>
+</div>
+</div>
+<div class="server">
+<div class="bar">
+<h2 data-t="server"></h2>
+<button class="text" data-action="switch" id="switch" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18l-4-4M21 17H3l4 4"/></svg>
+<span data-t="switch"></span>
+</button>
+</div>
+<strong id="engine">—</strong>
+<div class="address">
+<code id="address">—</code>
+<button id="reveal" class="text" disabled></button>
+</div>
+<dl>
+<dt data-t="memory"></dt><dd id="memory">—</dd>
+<dt data-t="available"></dt><dd id="available">—</dd>
+<dt data-t="storage"></dt><dd id="storage">—</dd>
+</dl>
+</div>
+<div class="metrics">
+<div>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
+<span data-t="client"></span><b id="client">—</b>
+</div>
+<div>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2q4 3 8 3v7q0 6-8 10-8-4-8-10V5q4 0 8-3ZM8 12l3 3 5-6"/></svg>
+<span data-t="firewall"></span><b id="firewall">—</b>
+</div>
+<div>
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+<span>IPv6</span><b id="active6">—</b>
+</div>
+<div>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5.5a9 9 0 1 0 10 0"/></svg>
+<span data-t="startup"></span><b id="boot">—</b>
+</div>
+</div>
+</section>
+<div class="pair" id="stats" hidden>
+<section>
+<div class="bar"><h2 data-t="traffic"></h2><small id="live"></small></div>
+<div id="speed"></div>
+<dl id="usage"></dl>
+<p data-t="estimate"></p>
+</section>
+<section>
+<div class="bar"><h2 data-t="network"></h2><b id="radio"></b></div>
+<dl id="cell"></dl>
+</section>
+<section class="wide">
+<details><summary data-t="clients"></summary><dl id="clients"></dl></details>
+</section>
+</div>
+<p id="desktopTip" data-t="desktopTip" hidden></p>
+</div>
+<section id="nodes" hidden>
+<div class="bar"><h2 data-t="nodes"></h2><button data-action="add" id="add" data-t="add" class="accent"></button></div>
+<p id="nodeTip" data-t="nodeTip"></p>
+<div id="list"></div>
+<div class="bar bottom"><b data-t="failover"></b><button id="failover" data-action="failover"></button></div>
+<p data-t="autoSwitch"></p>
+</section>
+<div id="tools" class="pair" hidden>
+<section>
+<h2 data-t="checks"></h2>
+<p data-t="checkTip"></p>
+<div class="actions">
+<button data-action="diagnose" data-t="diagnose" id="diagnose" class="accent"></button>
+<button data-action="logs" data-t="logs" id="logs"></button>
+</div>
+<dl id="checks" hidden></dl>
+<pre id="log" hidden></pre>
+<button id="export" class="text" data-t="export" hidden></button>
+</section>
+<section>
+<h2 data-t="security"></h2>
+<p data-t="backupTip"></p>
+<div class="actions">
+<button data-action="backup" id="backup" data-t="backup"></button>
+<button data-action="restore" id="restore" data-t="restore"></button>
+</div>
+<div class="bottom"><button id="change" data-action="change" data-t="change" class="text"></button></div>
+</section>
+</div>
+<section id="routes" hidden class="routing" aria-labelledby="routing">
+<div class="bar">
+<h2 id="routing" data-t="routing"></h2>
+<span id="dirty" data-t="dirty" hidden></span>
+</div>
+<fieldset id="edit" disabled>
+<div class="scopes">
+<button data-mode="custom" data-t="custom"></button>
+<button data-mode="allProxy" data-t="allProxy"></button>
+<button data-mode="allDirect" data-t="allDirect"></button>
+</div>
+<div class="pair">
+<div id="policy">
+<label for="default" data-t="default"></label>
+<select id="default">
+<option value="direct" data-t="direct"></option>
+<option value="proxy" data-t="proxy"></option>
+</select>
+<p id="defaultTip"></p>
+</div>
+<div>
+<label for="ipv6">IPv6</label>
+<select id="ipv6">
+<option value="auto" data-t="auto"></option>
+<option value="block" data-t="block"></option>
+<option value="proxy" data-t="force"></option>
+</select>
+<p id="ipv6Tip"></p>
+</div>
+</div>
+<p id="modeTip" data-t="modeTip" hidden></p>
+<div id="lists">
+<div id="presets"></div><p data-t="presets"></p>
+<div class="pair">
+<div>
+<label for="direct"><span data-t="directList"></span><b id="directCount"></b></label>
+<textarea id="direct" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="format keep"></textarea>
+</div>
+<div>
+<label for="proxy"><span data-t="proxyList"></span><b id="proxyCount"></b></label>
+<textarea id="proxy" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="format"></textarea>
+</div>
+</div>
+<p id="format" data-t="format"></p>
+<p id="keep" data-t="keep"></p>
+</div>
+<div class="bar bottom">
+<p id="tip" role="status"></p>
+<button id="discard" data-action="discard" data-t="discard" disabled></button>
+<button id="save" class="accent" data-action="save" data-t="save" disabled></button>
+</div>
+</fieldset>
+</section>
+</main>
+<dialog id="confirm" aria-labelledby="title" aria-describedby="explain">
+<h2 id="title"></h2>
+<p id="explain"></p>
+<div id="nameBox" hidden>
+<label for="name" data-t="name"></label>
+<input id="name" autocomplete="off" maxlength="96" spellcheck="false">
+</div>
+<div id="node" hidden>
+<label for="link" data-t="link"></label>
+<input id="link" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="ss://…  /  vless://…" aria-describedby="linkTip linkError">
+<p id="linkError" role="status" data-t="linkError" hidden></p>
+<p id="linkTip" data-t="linkTip"></p>
+<p id="recommend"></p>
+</div>
+<div id="fileBox" hidden>
+<label for="file" data-t="file"></label>
+<input id="file" type="file">
+</div>
+<div id="currentBox" hidden>
+<label for="current" data-t="password"></label>
+<input id="current" type="password" autocomplete="current-password">
+</div>
+<div id="secretBox" hidden>
+<label for="secret" id="secretTitle"></label>
+<input id="secret" type="password" autocomplete="new-password">
+<p data-t="secretTip"></p>
+<div id="repeatBox">
+<label for="repeat" data-t="repeat"></label>
+<input id="repeat" type="password" autocomplete="new-password">
+</div>
+<p id="mismatch" data-t="mismatch" hidden></p>
+</div>
+<div class="actions">
+<button id="cancel" data-t="cancel" autofocus></button>
+<button id="proceed" class="accent"></button>
+</div>
+</dialog>
 </body>
 </html>
