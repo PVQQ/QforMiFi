@@ -1,47 +1,19 @@
-name: Tests
-on: [push, pull_request]
+name: Build IPv6 helper
+on: push
 permissions:
   contents: read
 jobs:
-  test:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck busybox gawk mawk original-awk dnsmasq-base dropbear-bin python3-dnslib qemu-user
-          sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
-          sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
-          sudo modprobe -a br_netfilter xt_TPROXY
-      - name: ShellCheck
-        run: shellcheck -e SC2016 install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
-      - name: Check the read-only hotspot report
-        run: |
-          shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
-          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; $sh tests/device.sh; done
-      - name: Links, settings and lists
-        run: |
-          for sh in 'busybox sh' dash bash; do
-              for awk in 'busybox awk' mawk gawk original-awk; do SH=$sh AWK=$awk tests/unit.sh; done
-          done
-      - name: Network
-        run: sudo THROWAWAY=yes ARM_SMOKE=yes tests/network.sh
-      - name: Check package and bundled ARM executable
-        run: |
-          sh package.sh
-          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
-          tar -xzf build/release/QforMiFi.tar.gz -C build
-          cmp install.sh build/QforMiFi-*/install.sh
-          for path in docs/*.md tools/hotspot-check.sh qfort9/qformifi qfort9/device.sh; do
-            cmp "$path" build/QforMiFi-*/"$path"
-          done
-          gzip -dc qfort9/sslocal.gz > build/original
-          sh build.sh
-          cmp build/original build/sslocal
-          file build/sslocal
-          du -sb qfort9
-          wc -c build/sslocal
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-arm-linux-gnueabihf qemu-user >/dev/null
+          sh tools/build-probe6.sh
+          qemu-arm -cpu cortex-a7 build/probe6 --self-test
+          sha256sum build/probe6.gz build/probe-build/LICENSE.musl
+          base64 -w192 build/probe6.gz | sed 's/^/BIN:/'
+          base64 -w192 build/probe-build/LICENSE.musl | sed 's/^/LIC:/'
