@@ -20,22 +20,6 @@
 
 **Back up your settings before a factory reset.** A reset clears custom settings and may change the web address, Wi-Fi, APN and startup configuration. You can check the version or change the SIM without resetting the hotspot. For each reset below, leave the battery installed and the hotspot powered on. Reconnect using the factory Wi-Fi details after it restarts. If the reset button is disabled, contact the administrator.
 
-<a id="imei"></a>
-## Where to find the IMEI
-
-On a **Franklin T9**, select **Tools → IMEI and firmware → Read from T9**. This requests the regular About page locally when you tap the button. The first response contains only the last four digits and available R717 software, firmware and Web app versions. In HTTPS mode, **Show** requests the full number for 20 seconds. Closing the section or leaving the tab clears it. The number is excluded from logs, backups and browser storage. QforMiFi cannot change it.
-
-This reader has been tested with simulated responses only. If the firmware requires its own sign-in or uses a different response format, open the factory dashboard and use the table below. QforMiFi does not request the factory password. On other models, expand **Tools → Where to find the IMEI**. Keep the full number out of public screenshots.
-
-| Model and reference | Factory menu or label |
-|---|---|
-| [Franklin T9](https://www.t-mobile.com/support/public-files/images/t-mobile/franklin-t9-t-mobile-hotspot/manual/Franklin%20T9%20Mobile%20Hotspot%20User%20Guide.pdf#page=41) | About → Account → IMEI |
-| [Franklin T10](https://www.dover.nh.gov/Assets/government/city-operations/library/borrow/library-of-things/franklin-t10-manual.pdf#page=42) | About → Account → IMEI |
-| [Franklin A10](https://www.att.com/device-support/article/149068/franklin/franklin-a10/) | About → IMEI |
-| [Alcatel LINKZONE 2](https://www.thepattersonfoundation.org/images/Product-Information_Combined.pdf#page=2) | Power off the hotspot, remove the battery and check the white label inside. |
-| [TMOHS1](https://files.customersaas.com/files/78HCTTtj25qqkQCHar1HLJO1.pdf#page=10) | Information → Device Information → IMEI |
-| [Turbo Hotspot 2](https://www.att.com/device-support/article/148908/att/turbo-hotspot-2/) | System → Device Information → IMEI |
-
 <a id="t9"></a>
 
 ## Franklin T9 · R717 · T-Mobile

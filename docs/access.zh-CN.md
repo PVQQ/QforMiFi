@@ -20,22 +20,6 @@
 
 **重置前请备份。** 恢复出厂会清除自定义设置，可能改变管理地址、Wi-Fi、APN 和启动配置。仅为查看版本或换卡无需重置。下列重置步骤均在电池装好、设备开机时进行。重置后重新连接出厂 Wi-Fi。重置键若已禁用，请联系设备管理员。
 
-<a id="imei"></a>
-## 在哪里查看 IMEI
-
-**Franklin T9** 可在「工具 → IMEI 与固件版本」点「读取本机信息」。热点只在点击时查询原厂 About 页面，首次仅返回 IMEI 末四位和能识别的 R717 软件、固件及网页版本。通过 HTTPS 登录后，点「显示」可查看完整号码，20 秒后自动清除。收起面板或切走页面也会清除。号码不写入日志、备份或浏览器存储。QforMiFi 不修改 IMEI。
-
-此功能仅用模拟响应测试过。若固件要求另行登录或返回格式不同，请打开原厂管理页按下表查看。QforMiFi 不索取原厂密码。其他机型请展开「工具 → 在哪里查看 IMEI」。请勿公开含完整号码的截图。
-
-| 机型与参考资料 | 原厂菜单或标签位置 |
-|---|---|
-| [Franklin T9](https://www.t-mobile.com/support/public-files/images/t-mobile/franklin-t9-t-mobile-hotspot/manual/Franklin%20T9%20Mobile%20Hotspot%20User%20Guide.pdf#page=41) | About → Account → IMEI |
-| [Franklin T10](https://www.dover.nh.gov/Assets/government/city-operations/library/borrow/library-of-things/franklin-t10-manual.pdf#page=42) | About → Account → IMEI |
-| [Franklin A10](https://www.att.com/device-support/article/149068/franklin/franklin-a10/) | About → IMEI |
-| [Alcatel LINKZONE 2](https://www.thepattersonfoundation.org/images/Product-Information_Combined.pdf#page=2) | 关机后取下电池，查看电池仓内白色标签。 |
-| [TMOHS1](https://files.customersaas.com/files/78HCTTtj25qqkQCHar1HLJO1.pdf#page=10) | Information → Device Information → IMEI |
-| [Turbo Hotspot 2](https://www.att.com/device-support/article/148908/att/turbo-hotspot-2/) | System → Device Information → IMEI |
-
 <a id="t9"></a>
 
 ## Franklin T9 · R717 · T-Mobile

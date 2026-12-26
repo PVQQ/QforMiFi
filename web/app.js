@@ -114,14 +114,6 @@ const words = {
   tcpFailed: ['TCP connection failed. Check the mobile connection and server.','TCP 连接失败，请检查移动网络及节点。'],
   traffic: ['Data usage','流量统计'], down: ['Download','下载'], up: ['Upload','上传'],
   today: ['Today','今日'], month: ['This month','本月'],
-  t9Title: ['IMEI and firmware','IMEI 与固件版本'],
-  readT9: ['Read from T9','读取本机信息'],
-  noT9: ['Could not read this firmware. Open About below.','无法读取当前固件，请到原厂页面查看。'],
-  secureT9: ['Use HTTPS to see all digits.','通过 HTTPS 登录可查看完整号码。'],
-  software: ['Software','软件版本'], firmware: ['Firmware','固件版本'], web: ['Web app','网页版本'],
-  findImei: ['Where to find the IMEI','在哪里查看 IMEI'],
-  factory: ['Open the factory dashboard ↗','打开原厂管理页 ↗'],
-  label: ['Power off the hotspot and remove the battery. Look for IMEI on the white label inside.','关机后取下电池，查看电池仓内白色标签上的 IMEI。'],
   clients: ['Recent devices','近期设备'],
   estimate: ['Estimates include the hotspot’s own traffic.','流量包含热点自身用量，仅供参考。'],
   none: ['No records','暂无记录'],
@@ -369,39 +361,7 @@ function showNodes() {
   $('unlisted').hidden = !nodes || nodes.nodes.some(n => n.active)
   $('failover').setAttribute('aria-pressed',!!nodes?.auto)
 }
-let about, hideTimer, generation=0
-function forgetT9() {
-  generation++
-  clearTimeout(hideTimer)
-  about = null
-  $('about').replaceChildren()
-  $('about').hidden = $('full').hidden = $('t9Tip').hidden = true
-}
-function showT9(active) {
-  $('imeiHelp').querySelector('summary').textContent=t(active?'t9Title':'findImei')
-  $('t9').hidden = !active
-  if (!active) return forgetT9()
-  const box=$('about'), full=$('full'), tip=$('t9Tip')
-  box.replaceChildren()
-  box.hidden = !about || about.failed
-  full.hidden = box.hidden || location.protocol!=='https:'
-  tip.hidden = !about || (!about.failed && !full.hidden)
-  tip.textContent=t(about?.failed?'noT9':'secureT9')
-  if (box.hidden) return
-  pair(box,'IMEI',about.imei || '•••• ' + about.last4)
-  for (const k of ['software','firmware','web']) if (about[k]) pair(box,t(k),about[k])
-  full.textContent=t(about.imei?'mask':'reveal')
-}
 function showTools() {
-  const model = info?.model
-  const path = {t9:'About → Account',t10:'About → Account',a10:'About',
-    tmohs1:'Information → Device Information',turbo2:'System → Device Information'}[model]
-  showT9(model==='t9' && signed && tab==='tools')
-  $('imeiHelp').hidden = !path && model!=='linkzone2'
-  $('factory').hidden = !path
-  if (path) $('factory').href = 'http://' + location.hostname + '/'
-  else $('factory').removeAttribute('href')
-  set('imeiPath',path ? path + ' → IMEI' : t('label'))
   const box = $('checks')
   box.hidden = !checks
   box.replaceChildren()
@@ -480,10 +440,7 @@ async function readings(signal=signing?.signal) {
 async function run(name, payload) {
   if (busy) return
   busy = true
-  const t9 = name==='t9info' || name==='t9imei'
-  forgetT9()
-  const readID=generation
-  writing = !t9 && !['refresh','discard','login','logs','diagnose','ping'].includes(name)
+  writing = !['refresh','discard','login','logs','diagnose','ping'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
   reveal = false
@@ -502,13 +459,6 @@ async function run(name, payload) {
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
-      if (t9) {
-        if (generation===readID && $('imeiHelp').open && !document.hidden) {
-          about=result
-          if (result.imei) hideTimer=setTimeout(forgetT9,20000)
-        }
-        return
-      }
       if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
       if (name === 'backup') {
@@ -548,10 +498,6 @@ async function run(name, payload) {
     if (!writing) message = failure ? 'lastFailed' : name === 'discard' ? 'reloaded' : null
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
-    if (t9 && (err==='unavailable' || err==='failed')) {
-      if (generation===readID) about={failed:true}
-      return
-    }
     failure = signing?.signal.aborted ? (signed?'timeout':'loginTimeout') : error(err,name)
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
@@ -653,15 +599,12 @@ function submit() {
   }
 }
 for (const b of $all('[data-action]')) b.onclick = () =>
-  ['diagnose','logs','t9info'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
+  ['diagnose','logs'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
 for (const b of $all('[data-mode]')) b.onclick = () => { mode=b.dataset.mode; $('edit').oninput() }
 for (const b of $all('[data-tab]')) b.onclick = () => {
   tab=b.dataset.tab
   run('refresh')
 }
-$('full').onclick = () => about?.imei ? forgetT9() : run('t9imei')
-$('imeiHelp').ontoggle = () => { if (!$('imeiHelp').open) forgetT9() }
-document.addEventListener('visibilitychange',() => { if (document.hidden) forgetT9() })
 $('login').onsubmit = e => {
   e.preventDefault()
   if (!busy) run('login',{password:value('password')})

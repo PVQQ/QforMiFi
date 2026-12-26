@@ -31,11 +31,12 @@ python3 - "$work/assets.h" <<'PY'
 import base64
 import hashlib
 import sys
-from manage import asset_bytes
+from pathlib import Path
 
 # One response even on firmware that drops parallel browser connections.
+web = Path('web')
 def read(name):
-    return asset_bytes(name).decode('utf-8')
+    return (web / name).read_text(encoding='utf-8')
 
 def digest(source):
     value = hashlib.sha256(source.encode()).digest()
