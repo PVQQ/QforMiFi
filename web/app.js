@@ -91,6 +91,7 @@ const words = {
   unavailable: ['Could not read the configuration. Check the installation over SSH.', '无法读取配置，请通过 SSH 检查安装情况。'],
   wifi: ['Hotspot management', '热点管理'],
   home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
+  signing: ['Signing in…','正在登录…'],
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
   logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
   httpTip: ['HTTP is unencrypted. Sign in only on trusted Wi-Fi.', 'HTTP 明文传输，请仅在可信 Wi-Fi 登录。'],
@@ -152,6 +153,7 @@ const fields = ['default', 'ipv6', 'direct', 'proxy']
 let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
 let info, rules, lastRead, action, message, failure, token, selected
+let signing
 let dirty = false, busy = false, reveal = false, writing = false
 let signed = !hot, tab = 'home', mode = 'custom'
 let stats, nodes, checks, log, lastStats, polling, latency = {}
@@ -168,7 +170,7 @@ function readToken() {
 }
 
 async function request(name, body = {}) {
-  if (hot) return hot.request(name, body)
+  if (hot) return hot.request(name, body, signing?.signal)
   if (!token) throw 'auth'
   const res = await fetch('/api/' + name, {
     method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -393,7 +395,10 @@ function render() {
   if (hot && location.protocol==='http:') document.querySelector('[data-t="loginTip"]').textContent += ' ' + t('httpTip')
   $('logout').hidden = !hot || !signed
   $('login').hidden = signed || !hot
-  $('login').querySelector('button').disabled = busy
+  const login = $('login'), submit = login.querySelector('button')
+  login.setAttribute('aria-busy', !!signing)
+  $('password').disabled = submit.disabled = busy
+  submit.textContent = t(signing ? 'signing' : 'login')
   $('refresh').hidden = !signed
   $('desktopTip').hidden = !!hot
   $('stats').hidden = !hot
@@ -405,7 +410,7 @@ function render() {
   }
   $('notice').hidden = !message && !failure && !(dirty && tab!=='routes' && hot)
   $('notice').className = failure ? 'error' : busy ? 'pending' : ''
-  $('notice').textContent = [message,failure].filter(Boolean).map(t).join(' ') || t('lock')
+  $('notice').textContent = [signing ? 'signing' : message,failure].filter(Boolean).map(t).join(' ') || t('lock')
   showStatus()
   if (hot) { showStats(); showNodes(); showTools() }
   editor()
@@ -451,9 +456,14 @@ async function run(name, payload) {
   if (name==='logs' || tab!=='tools' || name==='restore') log = null
   if (name==='refresh') latency = {}
   if (name==='logout') wipe()
+  let timer
+  if (name==='login') {
+    signing = new AbortController()
+    timer = setTimeout(() => signing.abort(),30000)
+  }
   render()
   try {
-    if (polling && name!=='logout') await polling
+    if (polling && name!=='logout' && !signing) await polling
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
@@ -496,7 +506,7 @@ async function run(name, payload) {
     if (!writing) message = failure ? 'lastFailed' : name === 'discard' ? 'reloaded' : null
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
-    failure = error(err,name)
+    failure = signing?.signal.aborted ? 'timeout' : error(err,name)
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
       return wipe()
@@ -513,8 +523,14 @@ async function run(name, payload) {
       }
     }
   } finally {
+    if (name==='login') {
+      clearTimeout(timer)
+      signing = null
+      $('password').value = ''
+    }
     busy = writing = false
     render()
+    if (name==='login' && !signed) $('password').focus()
   }
 }
 
@@ -598,8 +614,7 @@ for (const b of $all('[data-tab]')) b.onclick = () => {
 }
 $('login').onsubmit = e => {
   e.preventDefault()
-  run('login',{password:value('password')})
-  $('password').value = ''
+  if (!busy) run('login',{password:value('password')})
 }
 $('logout').onclick = () => dirty ? ask('logout') : run('logout')
 $('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')

@@ -319,6 +319,9 @@ def mobile(browser):
     page.clock.install()
     errors = []
     s = Hotspot()
+    held_logins = []
+    hold_login = False
+    attempts = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     # Playwright does not expose binary Blob uploads to route handlers on all
     # engines. Capture the request bytes before fetch, then pass it through.
@@ -344,6 +347,10 @@ def mobile(browser):
         key = req.headers.get('x-qformifi-token')
         if action == 'login':
             assert key == 'login'
+            attempts.append(path)
+            if hold_login:
+                held_logins.append(route)
+                return
             if body != b'sample-password':
                 return route.fulfill(status=403, body='auth')
         elif key != s.token or s.expired:
@@ -407,10 +414,52 @@ def mobile(browser):
     page.goto(base + '/')
     expect(el('login')).to_be_visible()
     expect(el('notice')).to_be_hidden()
-    login('wrong')
+    # The normal click helper waits until idle. Hold the real fetch to check
+    # the visible state between a tap/Enter and the response.
+    hold_login = True
+    el('password').fill('wrong')
+    with page.expect_request('**/ctl/login'):
+        el('password').press('Enter')
+    expect(el('password')).to_be_disabled()
+    expect(el('password')).to_have_value('wrong')
+    expect(el('login button')).to_be_disabled()
+    expect(el('login button')).to_have_text('Signing in…')
+    expect(el('login')).to_have_attribute('aria-busy', 'true')
+    el('login').dispatch_event('submit')
+    el('language').click()
+    expect(el('login button')).to_have_text('正在登录…')
+    expect(el('notice')).to_have_text('正在登录…')
+    el('language').click()
+    assert len(attempts) == len(held_logins) == 1
+    held_logins.pop().fulfill(status=403, body='auth')
+    ready()
     expect(el('notice')).to_contain_text('password')
+    expect(el('notice')).not_to_contain_text('Signing in')
+    expect(el('password')).to_be_enabled()
+    expect(el('password')).to_be_focused()
+    expect(el('password')).to_have_value('')
+    expect(el('login button')).to_have_text('Sign in')
+    expect(el('login')).to_have_attribute('aria-busy', 'false')
+    el('password').fill('sample-password')
+    with page.expect_request('**/ctl/login'):
+        el('login button').click()
+    expect(el('login button')).to_be_disabled()
+    page.clock.fast_forward(31000)
+    expect(el('notice')).to_contain_text('timed out')
+    expect(el('password')).to_be_enabled()
+    expect(el('password')).to_have_value('')
+    held_logins.pop().abort()
     s.job = 'running'
-    login()
+    el('password').fill('sample-password')
+    with page.expect_request('**/ctl/login'):
+        el('login button').click()
+    expect(el('password')).to_be_disabled()
+    expect(el('login button')).to_have_text('Signing in…')
+    held_logins.pop().fulfill(body=s.token)
+    ready()
+    assert len(attempts) == 3
+    hold_login = False
+    expect(el('password')).to_have_value('')
     expect(el('notice')).to_contain_text('still running')
     expect(el('login')).to_be_hidden()
     s.job = 'done'

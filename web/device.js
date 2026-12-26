@@ -80,12 +80,12 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
     }
     return f
   }
-  async function request(name,b={}) {
+  async function request(name,b={},signal) {
     if (!key && name!=='login') throw 'auth'
     const payload=body(name,b)
     const session=key
     if (name==='logout') remember('')
-    const res=await fetch('/ctl/'+name,{method:'POST',credentials:'omit',redirect:'error',
+    const res=await fetch('/ctl/'+name,{signal,method:'POST',credentials:'omit',redirect:'error',
       cache:'no-store',mode:'same-origin',referrerPolicy:'same-origin',
       headers:{'Content-Type':'application/octet-stream','X-QforMiFi-Token':session || 'login'},
       body:typeof payload==='string'?encoder.encode(payload):payload})
