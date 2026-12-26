@@ -109,8 +109,10 @@ configure_device() {
         *) reject "Use MIFI_BOOT=sysv or manual." ;;
     esac
     endpoint=''
-    if [ -z "$requested_lan" ] && [ -s "$base/settings.conf" ]; then
-        requested_lan=$(sed -n "s/^LAN='\([A-Za-z0-9_.-]*\)'.*/\1/p" "$base/settings.conf" | tail -n 1)
+    saved_lan=''
+    if [ -s "$base/settings.conf" ]; then
+        saved_lan=$(sed -n "s/^LAN='\([A-Za-z0-9_.-]*\)'.*/\1/p" "$base/settings.conf" | tail -n 1)
+        requested_lan=${requested_lan:-$saved_lan}
         [ -n "$requested_lan" ] || reject "Cannot read LAN from settings.conf. Set MIFI_LAN."
     fi
     if [ -n "${SSH_CONNECTION:-}" ]; then endpoint=$(printf '%s\n' "$SSH_CONNECTION" | awk '{print $3}'); fi

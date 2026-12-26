@@ -1,39 +1,60 @@
-# QforT9
+# QforMiFi
 
-[中文手册](README.zh-CN.md) · [Stable release](https://github.com/PVQQ/QforT9/releases/latest)
+[中文手册](README.zh-CN.md) · [Stable release](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforT9 routes traffic from devices on a rooted Franklin T9 (R717) hotspot. By default, Spotify uses your Shadowsocks server. Other IPv4 traffic goes direct and IPv6 forwarding is blocked. The T9 itself keeps its normal connection.
+QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. By default Spotify uses your Shadowsocks server, other IPv4 traffic goes direct and forwarded IPv6 is blocked. The hotspot itself keeps its normal connection.
 
-[First login, passwords and firmware recovery](docs/hotspots.md) · [Other LTE hotspots](docs/hotspots.md#lte)
+[Wi-Fi, web passwords, resets and carrier unlocks](docs/access.md) · [Model selection, versions and recovery](docs/hotspots.md)
+
+| Hotspot | Label | Installer setting |
+|---|---|---|
+| Franklin T9 | R717 | `MIFI_MODEL=t9` |
+| Franklin T10 (T-Mobile) | RT410 | `MIFI_MODEL=t10` |
+| Franklin A10 (AT&T) | RT410 | `MIFI_MODEL=a10` |
+| Alcatel LINKZONE 2 | MW43TM | `MIFI_MODEL=linkzone2` |
+| T-Mobile Hotspot | TMOHS1 | `MIFI_MODEL=tmohs1` |
+| AT&T Turbo Hotspot 2 | CT2MHS01 | `MIFI_MODEL=turbo2` |
+
+**Multi-model support starts with v1.1.0 and needs hardware validation.** Version 1.0.0 is for the T9 only. Upgrades retain `/data/qfort9`, settings, lists and the original init path. The legacy `/data/qfort9/qfort9` command still works.
 
 ## Before you install
 
-- Connect to the hotspot and confirm that you have root SSH access. The default address is `192.168.0.1`. QforT9 does not root the device.
+- Confirm you have authorized root SSH or a local root shell on your device. A web login alone is insufficient. With web access only, try a [downstream router](docs/hotspots.md#lte).
 - Enable TCP and UDP on a plain Shadowsocks server and copy its `ss://` link. Use `chacha20-ietf-poly1305` if you are setting up a new server.
-- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054 and 60080 available. QforT9 manages table 233 exclusively while running.
-- Run `df -h /data /run /` and `free` on the T9. Allow at least 5 MiB free on /data for a fresh install. The compressed executable alone is 4.35 MiB. Keep room on / for startup files and in RAM for /run, including the extracted program and an update backup. Use the computer installer if RAM is tight.
+- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054 and 60080 available. QforMiFi manages table 233 exclusively while running.
+- Run `df -h /data /run /` and `free` on the hotspot. Allow at least 5 MiB free on /data for a fresh install. The compressed executable alone is 4.35 MiB. Keep room on / for startup files and in RAM for /run, including the extracted program and an update backup. Use the computer installer if RAM is tight.
 
-**Test coverage.** CI uses a simulated hotspot with an 8,300 KiB data partition and an x86-64 proxy. It also compares the bundled ARM executable with the pinned upstream build. No specific T9 firmware revision, minimum RAM or sustained throughput has been verified on hardware.
+**Test coverage.** CI uses a simulated hotspot with an 8,300 KiB data partition and an x86-64 proxy. It also compares the bundled ARM executable with the pinned upstream build. No specific firmware revision, minimum RAM or sustained throughput has been verified on hardware.
 
 ## Install
 
-On a Mac or Linux computer connected to the hotspot, run
+Join the main Wi-Fi and check the web interface and direct LTE connection. Get the complete directory with the installer and ARM executable on a Mac or Linux computer. Replace `t10` with the value for your model. If you already extracted a [verified offline package](#offline-installation-and-rollback), run just the last two lines inside its directory.
 
 ```sh
-curl -fsSL https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
+git clone --depth 1 https://github.com/PVQQ/QforMiFi.git
+cd QforMiFi
+export MIFI_MODEL=t10
+sh install.sh --check
 ```
 
-Paste your link at the prompt, then enter the T9 SSH password. For a different address, replace the final `sh` with `T9_HOST=192.168.1.1 sh`. On Windows, open an SSH session to the T9 and run this on the hotspot if its wget supports HTTPS and redirects.
+Check the reported model, LAN and startup mode. After `preflight passed`, run the installer in the same terminal. Paste your `ss://` link and sign in to SSH when prompted.
 
 ```sh
-wget -qO- https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
+sh install.sh
 ```
 
-The downloaded installer selects its own numbered release and verifies the archive with SHA256 before extraction. Downloads need `sha256sum` or `shasum`. After you see `installed`, reconnect your devices. Run `/data/qfort9/qfort9 status` on the T9. Check that the service and sslocal are running and the firewall is set. Test a listed site as well. Startup checks cannot verify your server password.
+- Preflight runs the executable and briefly tests firewall rules and policy routing. It needs no server link. For inventory alone, use the [read-only report](docs/hotspots.md).
+- The installer can identify explicit model markers. If it only sees RT410, choose T10 or A10 by original carrier. For a generic chipset, check the label and select your model. Conflicts with detected or saved models stop installation.
+- The SSH default is `192.168.0.1`. Selecting A10 uses `mobile.hotspot` and Turbo Hotspot 2 uses `hotspot.webui`. For a different address, set `export MIFI_HOST=192.168.1.1` with your actual address before preflight. The legacy `T9_HOST` also works.
+- The SSH address or a single private interface selects the LAN. If ambiguous, identify the main Wi-Fi gateway interface and set e.g. `export MIFI_LAN=br0`. Updates retain the interface unless explicitly overridden.
+- Startup defaults to SysV. For a read-only init directory or missing `update-rc.d`, set `export MIFI_BOOT=manual` before preflight. Manual mode starts the service now and removes any previous startup entry. Run `/data/qfort9/qformifi start` after reboot. Updates retain the preference. Choose `sysv` to switch back.
+- In a local root shell, place the full package in a temporary directory with enough room. Enter the package directory, set the model, then run `sh install.sh --local --check` followed by `sh install.sh --local`. This path needs no SSH server.
+
+Reconnect clients. On the hotspot run `/data/qfort9/qformifi status`. Check that service and sslocal are running and the firewall is set. Test both a listed site and an unlisted one. Preflight cannot verify the server password.
 
 ## Routing
 
-Edit `/data/qfort9/settings.conf` on the T9. Keep the single quotes. This file is read by a root shell, so keep it private and only use settings you trust. Back up this file and the two lists before upgrades.
+Edit `/data/qfort9/settings.conf` on the hotspot. Keep the single quotes. This file is read by a root shell, so keep it private and only use settings you trust. Back up this file and the two lists before upgrades.
 
 | Setting | Effect |
 |---|---|
@@ -42,22 +63,22 @@ Edit `/data/qfort9/settings.conf` on the T9. Keep the single quotes. This file i
 | `IPV6='block'` | Reject forwarded IPv6. This is the default. |
 | `IPV6='proxy'` | Apply the same routing rules to IPv6. The server needs IPv6 connectivity. |
 | `DNS='1.1.1.1'` | Resolver for proxied domains, reached through the server. |
-| `LAN='bridge0'` | Hotspot network interface. |
+| `LAN='bridge0'` | Main Wi-Fi interface selected during installation. |
 
-Put one domain, IP address or CIDR per line in `proxy.txt` or `direct.txt`. Domain rules cover subdomains. Keep `mobile.hotspot` in the direct list. For example, to add a domain and an address range to the default proxy list, append
+Put one domain, IP address or CIDR per line in `proxy.txt` or `direct.txt`. Domain rules cover subdomains. Keep `mobile.hotspot` and `hotspot.webui` in the direct list. For example, to add a domain and an address range to the default proxy list, append
 
 ```text
 example.org
 203.0.113.0/24
 ```
 
-Run `/data/qfort9/qfort9 check`, then `/data/qfort9/qfort9 restart`. Reconnect clients to clear old connections. Avoid overlapping entries. Sites sharing a CDN address may follow the same rule.
+Run `/data/qfort9/qformifi check`, then `/data/qfort9/qformifi restart`. Reconnect clients to clear old connections. Avoid overlapping entries. Sites sharing a CDN address may follow the same rule.
 
 The installer reads SERVER, PORT, METHOD and PASSWORD from the link. It accepts `aes-128-gcm`, `aes-256-gcm`, `chacha20-ietf-poly1305` (also `chacha20-poly1305`), `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm` and `2022-blake3-chacha20-poly1305`. Use a valid key for the selected method. Plugins and extra transports are unsupported.
 
-## Commands on the T9
+## Commands on the hotspot
 
-Prefix each command with `/data/qfort9/qfort9`.
+Prefix each command with `/data/qfort9/qformifi`.
 
 | Command | Result |
 |---|---|
@@ -66,23 +87,23 @@ Prefix each command with `/data/qfort9/qfort9`.
 | `log` | Show available boot and runtime logs. |
 | `restart` | Apply changes. |
 | `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
-| `update` | Download and verify the latest stable package, keeping the server and lists. |
+| `update` | Fetch and verify the latest stable QforMiFi package, keeping the model, server and lists. If stable is still v1.0.0, rerun the full source installer. |
 | `uninstall` | Stop routing and disable startup. Files and credentials remain on disk. |
 | `purge` | Type `DELETE` to remove the whole /data/qfort9 directory, including settings and custom files. |
 
-To change servers, repeat the computer install and paste a new link. Press Enter on an empty line to keep the current one. A successful install enables startup. A failed upgrade attempts to restore the previous files, service and startup state. If startup registration alone fails, the new version stays running. Free space on / and repeat the install before rebooting.
+To change servers, repeat the computer install and paste a new link. Press Enter on an empty line to keep the current one. SysV installs enable startup by default. A failed upgrade attempts to restore the previous files, service and startup state. If startup registration alone fails, the new version stays running. Free space on / and repeat the install before rebooting.
 
 ## Offline installation and rollback
 
-Download all three assets from the [chosen release](https://github.com/PVQQ/QforT9/releases). In a clean directory on Linux, run the following commands for v1.0.0. For another version, change the directory name. On macOS use `shasum -a 256 -c SHA256SUMS` in the first line.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.1.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory when available. If only v1.0.0 is listed, use the repository instructions above for other models. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
-sha256sum -c SHA256SUMS &&
-tar -xzf QforT9.tar.gz &&
-sh QforT9-v1.0.0/install.sh
+awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
+tar -xzf QforMiFi.tar.gz &&
+cd QforMiFi-v1.1.0
 ```
 
-Use the same steps to return to an earlier release. Restore compatible settings if needed. Only use trusted packages. Checksums from the release detect download errors but do not independently authenticate the publisher.
+Select the model, run preflight and install as above. For rollback follow the previous version’s guide and restore compatible backups if necessary. New releases include an identical `QforT9.tar.gz` for legacy updaters. A checksum catches damaged downloads but cannot independently authenticate the publisher.
 
 ## Troubleshooting
 
@@ -90,7 +111,7 @@ Use the same steps to return to an earlier release. Restore compatible settings 
 - **No connection.** Try `status`, `log` and `check`. If the server fails, proxied sites fail. If sslocal fails, even direct TCP and UDP can stall until the supervisor restarts it, normally within five seconds. The local admin page and SSH remain available. Run `stop` for direct access.
 - **Table 233 in use.** Inspect `ip rule`, `ip -6 rule` and both routing tables. Resolve the conflict with the other service before installing. Do not flush a shared table.
 - **Download or checksum error.** Retry from a computer or use the verified offline package. Never skip verification to fix a download error.
-- **Direct traffic during recovery.** Traffic can go direct during boot, a firmware firewall reset or update rollback. It can stay direct if startup fails. QforT9 handles client TCP and UDP only. Private IPv4 ranges, ping and protocols such as IPsec bypass the proxy. Even direct public TCP and UDP pass through sslocal, so CPU speed limits throughput.
+- **Direct traffic during recovery.** Traffic can go direct during boot, a firmware firewall reset or update rollback. It can stay direct if startup fails. QforMiFi handles client TCP and UDP only. Private IPv4 ranges, ping and protocols such as IPsec bypass the proxy. Even direct public TCP and UDP pass through sslocal, so CPU speed limits throughput.
 
 ## Build and tests
 

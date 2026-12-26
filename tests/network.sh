@@ -287,7 +287,7 @@ from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$
 from_t9() { ip netns exec t9 setsid unshare -m busybox ash -c "busybox mount --bind $tmp/cpuinfo /proc/cpuinfo && $shell" sh sh -c 'wget -qO- http://203.0.113.90:8000/install.sh | sh -s -- "$@"' sh "$@" </dev/null; }
 spotify() { dev dns api.spotify.com A >/dev/null; dev tcp 203.0.113.83; }     # a new lookup, as after a restart
 works() { is 'Spotify' "$(dev dns api.spotify.com A) $(dev tcp 203.0.113.83)" "203.0.113.83 $srv"; is 'the rest' "$(dev tcp 203.0.113.81)" $t9; }
-leftovers() { is 'no files left' "$(ls -d /run/qfort9.* /tmp/qfort9.* $base/*.new 2>/dev/null | wc -l)" 0; }
+leftovers() { is 'no files left' "$(ls -d /run/qfort9.* /tmp/qfort9.* $base/.stage.* /run/mifi.* 2>/dev/null | wc -l)" 0; }
 same() { is 'nothing in /data changed' "$(diff -r "$tmp/kept" $base && echo same)" same; }
 sleep 1
 
@@ -314,6 +314,11 @@ is 'reports the preflight result' "$(grep -c 'preflight passed' "$tmp/report")" 
 is 'preflight leaves firewall and routing alone' "$(state)" "$before"
 ip -n t9 link del br-lan || exit 1
 is 'nothing on the T9' "$(ls -A /data | wc -l)" 0; leftovers
+part 'fresh install with insufficient storage'
+head -c 4194304 /dev/zero >/data/filler
+from_t9 "$link" >"$tmp/report" 2>&1; is 'reports low capacity' "$(grep -c '5 MiB' "$tmp/report")" 1
+is 'no new directory or password on disk' "$(test ! -e "$base" && echo yes)" yes
+rm /data/filler
 part 'install from a computer, with the command in the README'
 ip netns exec dev python3 net.py answer "$link" frk bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
 works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
@@ -325,13 +330,16 @@ is 'no proxy secret in report' "$(grep -Fc -e "$password" -e "$link" "$tmp/repor
 is 'preflight leaves the service running' "$(pid main)" "$old"
 part 'update'
 # A v1.0 installation only had qfort9, no saved model or boot preference.
-rm -f "$base/qformifi" "$base/model" "$base/boot"
+rm -f "$base/qformifi" "$base/model" "$base/boot" "$base/device.sh"
+echo keep >"$base/notes.new"
 test_board 'Qualcomm Technologies, Inc MDM9207'
 : >$base/direct.txt
 set_to DNS 1.1.1.1; echo 203.0.113.82 >>$base/proxy.txt; echo '# my note' >>$base/settings.conf; cp $base/settings.conf $base/proxy.txt "$tmp/"
 gzip -1c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"; pack_web; old=$(pid sslocal)
 from_computer '' >/dev/null; is 'reports success' $? 0
 test_board R717
+is 'preserves unrelated user files' "$(cat "$base/notes.new")" keep
+rm -f "$base/notes.new"
 is 'migrated a legacy T9 layout' "$(cat "$base/model") $(starts_at_boot)" 't9 4'
 is 'new and legacy commands agree' "$(on_t9 "$base/qformifi" version)" "$(q version)"
 is 'keeps an empty list' "$(wc -c <$base/direct.txt)" 0

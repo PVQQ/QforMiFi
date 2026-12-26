@@ -1,35 +1,56 @@
-# QforT9
+# QforMiFi
 
-[English](README.md) · [最新稳定版](https://github.com/PVQQ/QforT9/releases/latest)
+[English](README.md) · [最新稳定版](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforT9 为已取得 root 权限的 Franklin T9（R717）热点提供分流。默认仅 Spotify 通过 Shadowsocks 服务器，其他 IPv4 流量直连，阻止 IPv6 转发。热点自身的流量保持原样。
+QforMiFi（原 QforT9）为 Linux 随身热点上的客户端分流。默认只有 Spotify 通过 Shadowsocks，其他 IPv4 流量直连，阻止 IPv6 转发。热点自身的连接保持原样。
 
-[首次登录、默认密码与固件回退](docs/hotspots.zh-CN.md) · [其他 LTE 热点与兼容性检查](docs/hotspots.zh-CN.md#lte)
+[六款机型的 Wi-Fi、网页密码、重置与运营商解锁](docs/access.zh-CN.md) · [机型选择、版本与恢复](docs/hotspots.zh-CN.md)
+
+| 机型 | 机身型号 | 安装选项 |
+|---|---|---|
+| Franklin T9 | R717 | `MIFI_MODEL=t9` |
+| Franklin T10（T-Mobile） | RT410 | `MIFI_MODEL=t10` |
+| Franklin A10（AT&T） | RT410 | `MIFI_MODEL=a10` |
+| Alcatel LINKZONE 2 | MW43TM | `MIFI_MODEL=linkzone2` |
+| T-Mobile Hotspot | TMOHS1 | `MIFI_MODEL=tmohs1` |
+| AT&T Turbo Hotspot 2 | CT2MHS01 | `MIFI_MODEL=turbo2` |
+
+**多机型适配从 v1.1.0 开始，仍需实机验证。** 旧版 v1.0.0 仅适用于 T9。T9 升级沿用 `/data/qfort9`、原配置、名单和自启脚本路径。旧命令 `/data/qfort9/qfort9` 继续可用。
 
 ## 安装前准备
 
-- 连接热点，确认可通过 SSH 以 root 身份登录。默认地址为 `192.168.0.1`。QforT9 不提供获取 root 权限的功能。
+- 在自己管理的热点上确认已有 root SSH 或本机 root Shell。网页管理密码不能用于安装。只有网页权限时可用[下游路由器方案](docs/hotspots.zh-CN.md#lte)。
 - 在服务器开启原生 Shadowsocks 的 TCP 和 UDP，复制 `ss://` 链接。新建服务器建议使用 `chacha20-ietf-poly1305`。
-- 设备需支持 ARMv7、BusyBox、dnsmasq、iptables、ip6tables、TPROXY 和策略路由。请预留路由表 233、标记 `0x1000000`、优先级 100 和端口 60053、60054、60080。运行期间 QforT9 独占路由表 233。
-- 在热点上运行 `df -h /data /run /` 和 `free`。首次安装建议在 /data 至少预留 5 MiB，压缩后的程序约占 4.35 MiB。根分区需要空间写入启动脚本，/run 需要内存存放解压后的程序和更新备份。内存较紧时优先从电脑安装。
+- 设备需支持 ARMv7、BusyBox、dnsmasq、iptables、ip6tables、TPROXY 和策略路由。请预留路由表 233、标记 `0x1000000`、优先级 100 和端口 60053、60054、60080。运行期间 QforMiFi 独占路由表 233。
+- 在热点上运行 `df -h /data /run /` 和 `free`。首次安装在 /data 至少预留 5 MiB，压缩后的程序约占 4.35 MiB。根分区需要空间写入启动脚本，/run 需要内存存放解压后的程序和更新备份。内存较紧时优先从电脑安装。
 
-**测试范围**　自动化测试使用模拟热点、8,300 KiB 数据分区和 x86-64 代理程序，另行比对随包提供的 ARM 程序与固定版本的上游文件。具体 T9 固件版本、最低内存和持续吞吐量仍需实机验证。
+**测试范围**　自动化测试使用模拟热点、8,300 KiB 数据分区和 x86-64 代理程序，另行比对随包提供的 ARM 程序与固定版本的上游文件。具体固件版本、最低内存和持续吞吐量仍需实机验证。
 
 ## 安装
 
-在已连接热点的 Mac 或 Linux 电脑上运行以下命令。
+先连接主 Wi-Fi，确认本机管理页和 LTE 直连正常。在 Mac 或 Linux 电脑上取得包含安装器和 ARM 程序的完整目录。以下示例用 T10，请把 `t10` 换成上表中的选项值。已有[已校验的离线包](#离线安装与回退)时，在解压目录直接运行后两行。
 
 ```sh
-curl -fsSL https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
+git clone --depth 1 https://github.com/PVQQ/QforMiFi.git
+cd QforMiFi
+export MIFI_MODEL=t10
+sh install.sh --check
 ```
 
-按提示粘贴链接，再输入热点的 SSH 密码。若热点地址不同，可把末尾的 `sh` 换成 `T9_HOST=192.168.1.1 sh`。Windows 用户可以先通过 SSH 登录热点。若设备上的 wget 支持 HTTPS 和重定向，可直接在热点上运行以下命令。
+检查输出里的机型、LAN 接口和自启方式。看到 `preflight passed` 后，在同一终端运行下列命令，按提示粘贴自己的 `ss://` 链接并登录 SSH。
 
 ```sh
-wget -qO- https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
+sh install.sh
 ```
 
-安装脚本下载与自身版本对应的发行包，在解压前使用 `sha256sum` 或 `shasum` 校验 SHA256。看到 `installed` 后，断开并重新连接热点。在热点上运行 `/data/qfort9/qfort9 status`，确认服务和 sslocal 均为 running，防火墙为 set。再访问名单中的网站，启动检查无法判断服务器密码是否正确。
+- 预检会运行程序并短暂测试防火墙和策略路由，无需节点链接。只需收集系统信息时用[只读报告](docs/hotspots.zh-CN.md#安装前检查)。
+- 安装器可以识别明确的机型标识。只检测到 RT410 时，需按原运营商选择 T10 或 A10。只显示芯片型号时请核对标签并指定机型。与已识别机型或历史记录冲突时会退出。
+- SSH 默认连接 `192.168.0.1`，明确选择 A10 时用 `mobile.hotspot`，Turbo Hotspot 2 用 `hotspot.webui`。若地址不同，预检前运行 `export MIFI_HOST=192.168.1.1` 并换成实际地址。旧变量 `T9_HOST` 仍可用。
+- 默认从 SSH 连接地址或唯一的私网接口选取主 LAN。若无法确定，核对主 Wi-Fi 网关所属接口，再用例如 `export MIFI_LAN=br0` 指定。保留已安装的接口，除非明确指定新值。
+- 默认使用 SysV 自启。固件没有可用的 `update-rc.d` 或启动目录只读时，预检前运行 `export MIFI_BOOT=manual`。手动模式安装后会启动服务并取消原有自启。设备重启后要运行 `/data/qfort9/qformifi start`。升级会沿用选择，设为 `sysv` 可切回。
+- 已在热点的 root Shell 中时，可将完整包放在空间充足的临时目录，进入包目录并设置机型。依次运行 `sh install.sh --local --check` 和 `sh install.sh --local`，无需从电脑发起 SSH。
+
+安装后重新连接热点。在热点运行 `/data/qfort9/qformifi status`，确认 service 和 sslocal 均为 running，firewall 为 set。用名单内外的网站分别测试分流。预检无法验证节点密码。
 
 ## 分流设置
 
@@ -42,22 +63,22 @@ wget -qO- https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | s
 | `IPV6='block'` | 阻止 IPv6 转发，默认开启此选项。 |
 | `IPV6='proxy'` | IPv6 与 IPv4 使用相同的分流规则，服务器需具备 IPv6 连接。 |
 | `DNS='1.1.1.1'` | 代理域名使用的 DNS，通过服务器访问。 |
-| `LAN='bridge0'` | 热点的局域网接口。 |
+| `LAN='bridge0'` | 主 Wi-Fi 的局域网接口，安装时选定。 |
 
-在 `proxy.txt` 或 `direct.txt` 中每行填一个域名、IP 或 CIDR 网段。域名规则包含子域名。请保留直连名单里的 `mobile.hotspot`。例如，在默认代理名单中追加以下两行。
+在 `proxy.txt` 或 `direct.txt` 中每行填一个域名、IP 或 CIDR 网段。域名规则包含子域名。请保留直连名单里的 `mobile.hotspot` 和 `hotspot.webui`。例如，在默认代理名单中追加以下两行。
 
 ```text
 example.org
 203.0.113.0/24
 ```
 
-先运行 `/data/qfort9/qfort9 check`，通过后运行 `/data/qfort9/qfort9 restart`，再让设备重新连接热点。尽量避免名单重叠。共用 CDN 地址的网站可能会命中同一条规则。
+先运行 `/data/qfort9/qformifi check`，通过后运行 `/data/qfort9/qformifi restart`，再让设备重新连接热点。尽量避免名单重叠。共用 CDN 地址的网站可能会命中同一条规则。
 
 安装器从链接读取 SERVER、PORT、METHOD 和 PASSWORD。可识别 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305`（兼容名称 `chacha20-poly1305`）、`2022-blake3-aes-128-gcm`、`2022-blake3-aes-256-gcm` 和 `2022-blake3-chacha20-poly1305`。请使用符合相应方法要求的密钥。不支持插件和附加传输层。
 
 ## 热点上的命令
 
-在下列命令前加 `/data/qfort9/qfort9`，例如 `/data/qfort9/qfort9 status`。
+在下列命令前加 `/data/qfort9/qformifi`，例如 `/data/qfort9/qformifi status`。
 
 | 命令 | 用途 |
 |---|---|
@@ -66,7 +87,7 @@ example.org
 | `log` | 查看现有启动日志和运行日志。 |
 | `restart` | 重启并应用修改。 |
 | `stop` / `start` | 临时恢复直连，直到下次启动或重启设备。用 start 可立即恢复分流。 |
-| `update` | 下载并校验最新稳定版，保留服务器配置和名单。 |
+| `update` | 下载并校验最新稳定版的 QforMiFi 包，保留机型、服务器配置和名单。若稳定版仍为 v1.0.0，请用完整目录重新安装。 |
 | `uninstall` | 停止分流，取消开机自启。程序文件和密码仍保留在设备上。 |
 | `purge` | 输入 `DELETE` 确认后删除整个 /data/qfort9 目录，包括配置和自行添加的文件。 |
 
@@ -74,15 +95,15 @@ example.org
 
 ## 离线安装与回退
 
-从[版本列表](https://github.com/PVQQ/QforT9/releases)下载同一版本的三个附件，放入空目录。以下以 Linux 安装 v1.0.0 为例。选择其他版本时，请相应修改目录名。macOS 将第一行的校验命令替换为 `shasum -a 256 -c SHA256SUMS`。
+从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.1.0 为例，发行时下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。若发行页只有 v1.0.0，多机型请使用上面的仓库安装步骤。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
 
 ```sh
-sha256sum -c SHA256SUMS &&
-tar -xzf QforT9.tar.gz &&
-sh QforT9-v1.0.0/install.sh
+awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
+tar -xzf QforMiFi.tar.gz &&
+cd QforMiFi-v1.1.0
 ```
 
-回退到旧版也按以上步骤操作。必要时恢复与旧版兼容的配置。请从可信渠道获取文件。同一发行页提供的校验值可发现下载错误，无法独立证明发布者身份。
+在解压目录按上文选机型、预检并安装。回退时按旧版手册选包，必要时恢复相应备份。新包保留一份同内容的 `QforT9.tar.gz`，供旧更新器使用。校验能发现下载损坏，无法独立证明发布者身份。
 
 ## 常见问题
 
@@ -90,7 +111,7 @@ sh QforT9-v1.0.0/install.sh
 - **无法上网。** 依次检查 `status`、`log` 和 `check`。服务器故障主要影响代理网站。sslocal 退出时，直连的 TCP 和 UDP 也可能中断，守护进程通常在五秒内重启它。热点管理页面和 SSH 仍可访问，执行 `stop` 可恢复直连。
 - **路由表 233 已占用。** 用 `ip rule`、`ip -6 rule`、`ip -4 route show table 233` 和 `ip -6 route show table 233` 检查冲突来源。确认其他服务不再使用该表后重试，请勿直接清空共享路由表。
 - **下载或校验失败。** 换用电脑重试，或校验后离线安装。不要跳过校验。
-- **恢复期间临时直连。** 开机、固件重置防火墙、升级失败回滚时都可能短暂直连。开机启动失败时可能一直直连。QforT9 只处理客户端的 TCP 和 UDP。IPv4 私有地址、ping 和 IPsec 等协议不经代理。公网直连的 TCP 和 UDP 仍经过 sslocal，速度受热点 CPU 限制。
+- **恢复期间临时直连。** 开机、固件重置防火墙、升级失败回滚时都可能短暂直连。开机启动失败时可能一直直连。QforMiFi 只处理客户端的 TCP 和 UDP。IPv4 私有地址、ping 和 IPsec 等协议不经代理。公网直连的 TCP 和 UDP 仍经过 sslocal，速度受热点 CPU 限制。
 
 ## 构建与测试
 

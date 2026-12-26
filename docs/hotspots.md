@@ -1,79 +1,90 @@
-# Franklin T9 setup, recovery and other hotspots
+# QforMiFi device checks, versions and recovery
 
-[Installation guide](../README.md) · [中文](hotspots.zh-CN.md) · [Other LTE models](#lte)
+[Installation](../README.md) · [Wi-Fi, web passwords and reset](access.md) · [Other LTE routers](#lte) · [简体中文](hotspots.zh-CN.md)
 
-Check the model label near the battery or join the hotspot and open **About** at [mobile.hotspot](http://mobile.hotspot). The steps below cover the T-Mobile **Franklin T9 (R717)**. The T10 is an RT410. Follow the prompts on your unit if a previous owner, carrier or custom firmware changed the defaults.
+## Choose a device
 
-## First login
+**All six QforMiFi v1.1.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10.
 
-| What you need | Where to find it |
-|---|---|
-| Main Wi-Fi name and password | Wake the display. Press the power button briefly to cycle through **Wi-Fi Name** and **Password**. The password can vary by device. If hidden, look under **Settings → Wi-Fi → Basic** in an existing admin session. |
-| Guest Wi-Fi password | When multiple SSIDs are enabled, look for **Guest Wi-Fi** on that page. Connect to the main Wi-Fi for administration. |
-| Web password | The T-Mobile R717 manual lists lowercase `admin` as the factory value. Connect to the hotspot and open [mobile.hotspot](http://mobile.hotspot) or the default gateway [192.168.0.1](http://192.168.0.1). Change it under **Settings → Device → Web Interface** after first login. |
-| SIM PIN or PUK | Contact your SIM provider. Three wrong PIN entries require a PUK. Ask the carrier if a reset requests an SPC. |
-| SSH password requested by QforT9 | Use the `root` SSH credentials you configured or received for this device. The user manual gives no universal SSH password. Stop before installation if you only have web access. |
-| Shadowsocks password | This comes from your own server's `ss://` link and is separate from the hotspot login. |
+| Hotspot | Model | Original carrier | `MIFI_MODEL` |
+|---|---|---|---|
+| Franklin T9 | R717 | T-Mobile | `t9` |
+| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) | RT410 | T-Mobile | `t10` |
+| Franklin A10 | RT410 | AT&T | `a10` |
+| [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | MW43TM | T-Mobile | `linkzone2` |
+| T-Mobile Hotspot | TMOHS1 | T-Mobile | `tmohs1` |
+| AT&T Turbo Hotspot 2 | CT2MHS01 | AT&T | `turbo2` |
 
-**Forgot the web password?** Check whether someone changed it. To reset your own unit, leave it powered on with the battery in place. Remove the back cover, hold Reset beside the battery slot for about three seconds, release, wait for restart and read the Wi-Fi details again. This can clear custom settings. The button can be disabled. Contact the administrator first for managed devices.
+For **T9** owners, [mobile.hotspot](http://mobile.hotspot) or [192.168.0.1](http://192.168.0.1) opens the local dashboard on the main Wi-Fi. **Settings → Wi-Fi → Basic** shows the main and optional guest network details. Change the web password under **Settings → Device → Web Interface**. Ask the carrier about SIM PIN, PUK or SPC prompts.
 
-## Read the version fields
+## Check the hotspot before installing
 
-Copy Model, Hardware Revision, Software Version, Firmware Version and Web App Version from **About**. A full screenshot can reveal your Wi-Fi password, phone number, IMEI, IMSI and ICCID.
-
-| Example | What it means |
-|---|---|
-| `R717F21.FR.100` and `R717F21.FR.823` | Examples from different screens in the T-Mobile guide. Neither establishes the latest available build. |
-| `891` (also `0891`), `1311` and `2602` | R717 software suffixes in community reports. Some owners lost cellular service after a downgrade. We have no per-build QforT9 results or universal downgrade path. |
-| `R717F21.FR.2602` / `R717F21.FR.M2602` / `R717F21.FR.A2602` | One unit can show these values for software, firmware and web app respectively. Keep the letters and full prefixes when reporting. |
-| `v1.0.0` | QforT9's own release number. Run `/data/qfort9/qfort9 version` on the hotspot. |
-
-## Downgrade, restore or update
-
-| What went wrong | First step |
-|---|---|
-| No internet after installing QforT9 | Run `/data/qfort9/qfort9 stop` on the hotspot, reconnect to its main Wi-Fi and test LTE directly. If service returns, check the server, lists and logs. |
-| A QforT9 upgrade caused a regression | Choose the last working [release](https://github.com/PVQQ/QforT9/releases), download its three assets, [verify the files and run the bundled installer](../README.md#offline-installation-and-rollback). v1.0.0 is the first release and has no earlier stable package. |
-| A hotspot setting changed | Under **Settings → Device → Backup and Restore**, use **Back Up Now** to save settings or **Choose File → Restore Now** to load a compatible backup from this unit. **Restore Factory Defaults** clears user settings without selecting a firmware version. |
-| Problems after a system update | Check SIM status, plan and APN first. If direct LTE also fails, troubleshoot the cellular connection before attempting recovery. |
-
-### Firmware rollback with vendor or carrier approval
-
-Community posts discuss going from `2602` to `1311` or `891`. T-Mobile documents local uploads and online updates without promising these downgrades. The numbers do not describe a required flashing sequence.
-
-1. Match **About** to the product label. Ask [Franklin support](https://www.franklinwireless.com/support/) or your carrier whether the hardware revision and carrier build can run the target version. Stop unless they confirm the path and supply a matching recovery package.
-2. Save a device backup to a computer. Separately back up `settings.conf`, `proxy.txt` and `direct.txt` from `/data/qfort9/` and note the APN. Protect the backups because they contain credentials.
-3. Connect stable power. If support directs you to use the web uploader, verify the supplied file and checksum. Open **Settings → Device → Software Update → Choose File**, select the firmware, review it and click **Upload Software**. Never upload the QforT9 `.tar.gz` as firmware. Stop and contact support if the menu is absent or validation fails.
-4. Leave power connected through reboot. Reconnect, verify the actual versions under **About**, test web administration and direct LTE, then check existing SSH access and QforT9. Only restore settings confirmed compatible with the system now running.
-
-**Check for New Software** may install a newer build. The hotspot can also check for updates at startup and apply them at shutdown or while left on external power. QforT9's `update` command only changes the application.
-
-<a id="lte"></a>
-
-## Other LTE models
-
-| Device | Current path |
-|---|---|
-| Franklin T9 (R717) | QforT9's target. Requires existing root SSH access. Results depend on firmware. |
-| GL.iNet [Mudi / Mudi V2](https://docs.gl-inet.com/router/en/4/user_guide/gl-e750/) (GL-E750 / GL-E750V2), [Puli](https://docs.gl-inet.com/router/en/4/user_guide/gl-xe300/) (GL-XE300) | Portable 4G options. Use [QLite](https://github.com/PVQQ/QLite) for MIPS after checking nftables support and free space. |
-| GL.iNet [Spitz Plus](https://docs.gl-inet.com/router/en/4/user_guide/gl-x2000/) (GL-X2000), [Puli AX](https://docs.gl-inet.com/router/en/4/user_guide/gl-xe3000/) (GL-XE3000), [Spitz AX](https://docs.gl-inet.com/router/en/4/user_guide/gl-x3000/) (GL-X3000), [Mudi 7](https://docs.gl-inet.com/router/en/4/user_guide/gl-e5800/) (GL-E5800) | Listed by QLite for ARM64. Run its [installer check](https://github.com/PVQQ/QLite/blob/main/docs/install.md#检查兼容性) with `--check` first. |
-| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) (RT410), [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | Priority candidates for evaluation. Use as upstream hotspots today. Neither has been validated for direct QforT9 installation. |
-
-**Check the model separately.** The T10 and LINKZONE 2 also use the MDM9207 family. The v1.0.0 installer uses `MDM9207` as a hint that it is running on a hotspot. That cannot confirm the model. Do not run the T9 installer on these candidates or exchange firmware between models.
-
-**No SSH on the hotspot?** Keep its stock firmware. Leave a QLite-compatible router in router mode and select the hotspot Wi-Fi under **Internet → Repeater** as the [WISP uplink](https://docs.gl-inet.com/router/en/4/interface_guide/internet_repeater/). Give the two LANs different subnets. Test ordinary access first, then configure QLite on the downstream router. Only clients joining that router use its rules. Review QLite's routing defaults because they differ from QforT9's.
-
-### Evaluate another model
-
-If you already have authorized shell access, review the [read-only check](../tools/hotspot-check.sh). From the root of a copy of this repository, send it to the hotspot over your existing SSH connection. Replace `my-hotspot` with the SSH host you configured.
+For a **[read-only report](../tools/hotspot-check.sh)**, run this from the repository or unpacked release on your computer. Replace `my-hotspot` with your authorized SSH destination.
 
 ```sh
 ssh my-hotspot 'sh -s' < tools/hotspot-check.sh
 ```
 
-The script reports the kernel architecture family, presence of `bridge0` and the startup directory, space and RAM figures, and missing commands. It installs nothing, changes no rules, reads no passwords and uploads no results. `missing_tools=none` only confirms command availability. It can run without root and reports unavailable figures as `unknown`.
+The script runs without root and reports architecture, storage, RAM, startup directory, missing tools and whether `bridge0`, `br0`, `br-lan`, `wlan0` and `ap0` exist. It reads no passwords, changes no rules and uploads nothing. Unavailable figures show as `unknown`. Even with `missing_tools=none`, the kernel may lack features.
 
-For a compatibility report, share the model, hardware revision, carrier, full software version and the short results above. Native support still requires testing the ARM program, TCP/UDP, DNS, IPv6, TPROXY, policy routing, LTE reconnects, reboot, uninstall and rollback. Keep full About screens, settings, backups, raw logs and `ss://` links private.
+The **installer test** requires authorized root access. Connect to the main Wi-Fi and open a verified v1.1.0 package. Replace the T10 example with your model and SSH address.
+
+```sh
+MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 sh install.sh --check
+```
+
+On the hotspot itself, use `MIFI_MODEL=t10 sh install.sh --local --check`. This runs the bundled program, checks LAN DNS and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test LTE and server connectivity separately.
+
+- Set `MIFI_LAN=br0` only if `br0` holds the main Wi-Fi gateway address. Avoid guest networks and the LTE uplink.
+- Without writable SysV startup, set `MIFI_BOOT=manual`. Installation starts the service and disables previous QforMiFi autostart. Run `/data/qfort9/qformifi start` after each reboot.
+- Check the reported model and LAN. Use the same options when installing. The `ss://` password comes from your server.
+
+## Identify the version
+
+Check [the version page for your model](access.md). On a T9, record **Model**, **Hardware Revision**, **Software Version**, **Firmware Version** and **Web App Version** from **About**. A screenshot can expose your Wi-Fi password, phone number, IMEI, IMSI and ICCID.
+
+| Value | Interpretation |
+|---|---|
+| `R717F21.FR.100`, `R717F21.FR.823` | Examples in T-Mobile's T9 manual. They do not establish the latest build. |
+| `891` (also `0891`), `1311`, `2602` | Community shorthand for R717 software versions. Some users report losing service after a downgrade. No universal downgrade path is confirmed. |
+| `R717F21.FR.2602`, `R717F21.FR.M2602`, `R717F21.FR.A2602` | Software, firmware and web app on a single T9, respectively. Keep all prefixes and letters. |
+| `v1.1.0` | QforMiFi application version. Run `/data/qfort9/qformifi version`. The existing directory and `/data/qfort9/qfort9` command remain available. |
+| `v1.0.0` | Original QforT9 for **R717 only**. Use `/data/qfort9/qfort9 version`. Its installer accepts the MDM9207 chip name as a hint for local execution. Never use that to identify a different model. |
+
+## Recover service
+
+Before changes, record the APN and back up the device if possible. Keep private copies of `settings.conf`, `proxy.txt` and `direct.txt` from `/data/qfort9/`.
+
+| Symptom | What to do |
+|---|---|
+| No internet after installation | Run `/data/qfort9/qformifi stop`, reconnect to the main Wi-Fi and test direct LTE. Traffic now goes directly to the carrier. If LTE works, check the server, lists and logs before restarting. |
+| An application update failed | Check `version` and `status` before retrying. If only boot registration failed, the new proxy can still be running. Review the startup mode before rebooting. |
+| An older release worked better | Select a [release for your model](https://github.com/PVQQ/QforMiFi/releases) and follow [offline verification and installation](../README.md#offline-installation-and-rollback). Use its own archive, checksums and installer. Only R717 can use v1.0.0. |
+| T9 settings changed | In **Settings → Device → Backup and Restore**, use **Back Up Now** or **Choose File → Restore Now** with a compatible backup from this unit. Factory reset clears user settings and cannot select older firmware. |
+| Direct LTE also fails | Check SIM status, plan and APN with the carrier before attempting system recovery. |
+
+### T9 firmware recovery
+
+T-Mobile documents uploads and online updates. It does not guarantee a rollback from `2602` to `1311` or `891`. Never exchange firmware across models or carriers.
+
+1. Ask [Franklin](https://franklinaccess.com/support/) or the carrier to confirm the hardware revision, carrier build and target version. Proceed only with their matching recovery package and instructions.
+2. Connect stable power and verify the file and checksum. Only if directed, use **Settings → Device → Software Update → Choose File → Upload Software**. Stop if the menu is absent or validation fails. A QforMiFi archive cannot be used as firmware.
+3. Keep power connected through reboot. Recheck **About**, web access and direct LTE before checking SSH and QforMiFi. Restore only compatible backups.
+
+**Check for New Software** can install an update. A T9 may also check at startup and apply it at shutdown or while on external power. QforMiFi's `update` command changes only the application.
+
+<a id="lte"></a>
+
+## Other LTE routers
+
+| Router | Alternative |
+|---|---|
+| GL.iNet [Mudi / Mudi V2](https://docs.gl-inet.com/router/en/4/user_guide/gl-e750/) (GL-E750 / GL-E750V2), [Puli](https://docs.gl-inet.com/router/en/4/user_guide/gl-xe300/) (GL-XE300) | Portable 4G options. Use [QLite](https://github.com/PVQQ/QLite) for MIPS after checking nftables support and free space. |
+| GL.iNet [Spitz Plus](https://docs.gl-inet.com/router/en/4/user_guide/gl-x2000/) (GL-X2000), [Puli AX](https://docs.gl-inet.com/router/en/4/user_guide/gl-xe3000/) (GL-XE3000), [Spitz AX](https://docs.gl-inet.com/router/en/4/user_guide/gl-x3000/) (GL-X3000), [Mudi 7](https://docs.gl-inet.com/router/en/4/user_guide/gl-e5800/) (GL-E5800) | Listed by QLite for ARM64. Run its [installer check](https://github.com/PVQQ/QLite/blob/main/docs/install.md#检查兼容性) with `--check` first. |
+
+**Only web access?** Keep the hotspot on its stock firmware. Put a QLite-compatible router in router mode, choose the hotspot under **Internet → Repeater** as the [WISP uplink](https://docs.gl-inet.com/router/en/4/interface_guide/internet_repeater/) and use different LAN subnets. Test ordinary access before configuring QLite. Its routing defaults differ from QforMiFi's. Only devices joining the downstream router use its rules.
+
+For **compatibility reports**, include model, hardware revision, carrier, full software version and read-only summary. List hardware checks completed for TCP/UDP, DNS, IPv6, LTE reconnect, reboot, uninstall and rollback. Keep screenshots, settings, backups, raw logs and `ss://` links private.
 
 ## Sources
 

@@ -133,17 +133,21 @@ trap 'rmdir /run/qfort9.install' EXIT
 trap 'exit 1' HUP INT TERM
 configure_device
 # Prepare and check everything before touching /data.
+if [ ! -d "$base" ]; then
+    free_kb=$(df -k /data | awk 'END {if (NF >= 4) print $(NF-2)}')
+    case "$free_kb" in
+        ''|*[!0-9]*) reject "Cannot check /data capacity." ;;
+        *) [ "$free_kb" -ge 5120 ] || reject "Need 5 MiB free in /data on first install." ;;
+    esac
+fi
 gzip -t sslocal.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
 for f in direct.txt proxy.txt; do
     if [ -f $base/$f ]; then cp $base/$f $f; fi
 done
 if [ -s $base/settings.conf ]; then
-    if [ -n "$requested_lan" ]; then
-        # Preserve comments and formatting when an update keeps the interface.
-        saved_lan=$(sed -n "s/^LAN='\([A-Za-z0-9_.-]*\)'.*/\1/p" settings.conf | tail -n 1)
-        if [ "$lan" != "$saved_lan" ]; then echo "LAN='$lan'" >>server.new; fi
-    fi
+    # Do not rewrite comments or formatting when the interface stays the same.
+    if [ "$lan" != "$saved_lan" ]; then echo "LAN='$lan'" >>server.new; fi
 else
     echo "LAN='$lan'" >>server.new
 fi
@@ -162,7 +166,7 @@ if [ -f server.new ]; then
     mv settings.new settings.conf
     rm server.new
 fi
-if ! T9_BASE=$PWD sh ./qfort9 probe >$log 2>&1; then cat $log; exit 1; fi
+if ! T9_BASE=$PWD MIFI_EXPECT_LAN=$lan sh ./qfort9 probe >$log 2>&1; then cat $log; exit 1; fi
 if [ "$action" = check ]; then echo "QforMiFi: preflight passed"; exit 0; fi
 
 # Keep a copy of the current version and its state.
@@ -185,7 +189,11 @@ put() {
         [ -f "$f" ] || continue
         if cmp -s "$f" "$base/$f"; then continue; fi
         if [ "$f" = sslocal.gz ]; then rm -f $base/$f; fi
-        cp "$f" "$base/$f.new" && sync && mv "$base/$f.new" "$base/$f" || return 1
+        pending=$(mktemp "$base/.stage.XXXXXX") || return 1
+        cp "$f" "$pending" || return 1
+        case "$f" in qfort9|qformifi) chmod 755 "$pending" || return 1 ;; esac
+        sync && mv "$pending" "$base/$f" || return 1
+        pending=''
     done
     chmod 755 $base/qfort9 || return 1
     if [ -f "$base/qformifi" ]; then chmod 755 "$base/qformifi"; fi
@@ -220,7 +228,7 @@ finish() {
     # A second Ctrl-C must not stop this. The proxy needs TERM later, so do not ignore it.
     trap '' HUP INT
     trap : TERM
-    rm -f $base/*.new
+    if [ -n "${pending:-}" ]; then rm -f "$pending"; pending=''; fi
     cat $log
     # 3 means that it works, but could not be set to start at boot.
     if [ $result != 0 ] && [ $result != 3 ]; then
@@ -238,6 +246,7 @@ finish() {
             rmdir "$base" 2>/dev/null
         fi
     fi
+    if [ -n "${pending:-}" ]; then rm -f "$pending"; fi
     rmdir /run/qfort9.install
     exit $result
 }
@@ -295,7 +304,7 @@ main() {
     trap 'rm -rf "${tmp:?}"' EXIT
     trap 'exit 1' HUP INT TERM
 
-    mkdir "$tmp/qfort9"
+    mkdir "$tmp/qfort9" || die "cannot create staging folder"
     if [ -n "$link" ]; then
         printf '%s\n' "$link" | read_link >"$tmp/qfort9/server.new" || die "$(cat "$tmp/qfort9/server.new")"
     fi
@@ -317,7 +326,9 @@ main() {
         fi
     fi
     gzip -t "$src/qfort9/sslocal.gz" || die "the files are damaged. Download them again."
-    cp "$src"/qfort9/* "$tmp/qfort9/" || die "cannot copy the files"
+    for f in qfort9 qformifi device.sh settings.conf proxy.txt direct.txt sslocal.gz README.txt LICENSE.domain-list-community LICENSE.shadowsocks-rust; do
+        cp "$src/qfort9/$f" "$tmp/qfort9/" || die "cannot copy $f"
+    done
 
     cp "$src/install.sh" "$tmp/qfort9/update.sh" || die "missing installer"
     printf '%s\n' "${MIFI_MODEL:-}" "${MIFI_LAN:-}" "${MIFI_BOOT:-}" "$action" >"$tmp/qfort9/request" || die "cannot prepare request"

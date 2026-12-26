@@ -1,15 +1,19 @@
-QforT9 v1.0.0 • Franklin T9 (R717) • ARMv7
+# QforMiFi v1.1.0
 
-[English guide](https://github.com/PVQQ/QforT9/blob/v1.0.0/README.md) · [中文手册](https://github.com/PVQQ/QforT9/blob/v1.0.0/README.zh-CN.md)
+[English guide](https://github.com/PVQQ/QforMiFi/blob/v1.1.0/README.md) · [中文手册](https://github.com/PVQQ/QforMiFi/blob/v1.1.0/README.zh-CN.md)
 
-Root SSH access is required. By default, Spotify goes through Shadowsocks, other IPv4 traffic goes direct, and IPv6 forwarding is blocked. Includes domain and IP rules, DNS routing, service recovery, checked updates and rollback. Tested in a simulated network. Firmware compatibility and sustained throughput need hardware testing.
+QforT9 is now QforMiFi. Adds profiles for Franklin T10 and A10, Alcatel LINKZONE 2, T-Mobile Hotspot TMOHS1 and AT&T Turbo Hotspot 2 alongside the original T9. Tested on simulated networks. Individual firmware builds still need hardware tests. An authorized root shell is required.
 
-需要 root SSH。默认仅代理 Spotify，其他 IPv4 流量直连，阻止 IPv6 转发。支持域名和 IP 分流、DNS 分流、服务恢复、更新校验和失败回滚。测试使用模拟网络，固件兼容性和持续吞吐量仍需实机验证。
+QforT9 已改名为 QforMiFi。保留 T9，新增 T10、A10、LINKZONE 2、TMOHS1 和 Turbo Hotspot 2。测试使用模拟网络，具体固件仍需真机验证。需要已有授权的 root Shell。
 
-Run on a Mac or Linux computer connected to the hotspot. 在连接热点的 Mac 或 Linux 电脑运行以下命令。
+On a computer connected to the hotspot, replace `t10` with your model and check before installing. 在连接热点的电脑上，将 `t10` 换成自己的机型，先检查再安装。
 
 ```sh
-curl -fsSL https://github.com/PVQQ/QforT9/releases/download/v1.0.0/install.sh | sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.1.0/install.sh
+export MIFI_MODEL=t10
+sh install.sh --check && sh install.sh
 ```
 
-For offline installation, use `QforT9.tar.gz` and verify it against `SHA256SUMS`. 离线安装请下载 `QforT9.tar.gz` 并按手册校验。
+Use `QforMiFi.tar.gz` and `SHA256SUMS` for offline installation. The identical `QforT9.tar.gz` preserves the original updater. Settings and lists stay in `/data/qfort9`.
+
+离线安装请下载 `QforMiFi.tar.gz` 和 `SHA256SUMS`。同内容的 `QforT9.tar.gz` 供旧版更新器使用。配置与名单仍在 `/data/qfort9`。

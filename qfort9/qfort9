@@ -635,14 +635,19 @@ status() {
 
 # Exercise the exact rules used in each mode in a private, unhooked chain.
 # IPv6 block mode needs REJECT but does not need IPv6 TPROXY.
-test_chain() {
+test_chain() (
     scratch=T9_TEST_$$
-    "$1" -t "$2" -N "$scratch" || return 1
-    result=0
-    populate "$1" "$2" "$scratch" "$3" || result=1
-    unchain "$1" "$2" "$scratch" || result=1
-    return "$result"
-}
+    trap 'exit 1' HUP INT TERM
+    "$1" -t "$2" -N "$scratch" || exit 1
+    trap 'unchain "$1" "$2" "$scratch"' EXIT
+    populate "$1" "$2" "$scratch" "$3"
+)
+
+test_route() (
+    trap 'exit 1' HUP INT TERM
+    trap 'route_down "$1" "$2"' EXIT
+    route_up "$1" "$2" && routed "$1"
+)
 
 # The LAN resolver is required for direct domains. On the little-endian
 # target /proc lists local IPv4 socket addresses in reverse byte order.
@@ -666,6 +671,9 @@ check() {
     check_table
     load
     check_lists
+    if [ "$1" = probe ] && [ "$LAN" != "${MIFI_EXPECT_LAN:-$LAN}" ]; then
+        die "LAN in settings.conf disagrees with the selected interface"
+    fi
     for c in iptables ip6tables ip dnsmasq gzip sed grep awk tail md5sum; do
         command -v "$c" >/dev/null || die "missing command: $c"
     done
@@ -680,12 +688,11 @@ check() {
     fi
     bad=0
     mode=$1
-    if ! running; then
+    if [ ! -s "$run/lan" ] && ! running; then
         for v in '-4 0.0.0.0/0' '-6 ::/0'; do
             set -- $v
             if [ "$1" = -6 ] && [ "$IPV6" = block ]; then continue; fi
-            route_up "$1" "$2" && routed "$1" || { say "ip $1: no policy routing"; bad=1; }
-            route_down "$1" "$2"
+            test_route "$1" "$2" || { say "ip $1: no policy routing"; bad=1; }
         done
     fi
     [ $bad = 0 ] || die "required policy routing is unavailable"
