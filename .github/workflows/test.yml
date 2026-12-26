@@ -18,11 +18,11 @@ jobs:
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
-        run: shellcheck -e SC2016 install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
+        run: shellcheck -e SC2016 install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
       - name: Check the read-only hotspot report
         run: |
           shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
-          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; done
+          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; $sh tests/device.sh; done
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
@@ -33,10 +33,11 @@ jobs:
       - name: Check package and bundled ARM executable
         run: |
           sh package.sh
-          tar -xzf build/release/QforT9.tar.gz -C build
-          cmp install.sh build/QforT9-*/install.sh
-          for path in docs/hotspots*.md tools/hotspot-check.sh; do
-            cmp "$path" build/QforT9-*/"$path"
+          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
+          tar -xzf build/release/QforMiFi.tar.gz -C build
+          cmp install.sh build/QforMiFi-*/install.sh
+          for path in docs/*.md tools/hotspot-check.sh qfort9/qformifi qfort9/device.sh; do
+            cmp "$path" build/QforMiFi-*/"$path"
           done
           gzip -dc qfort9/sslocal.gz > build/original
           sh build.sh

@@ -1,16 +1,17 @@
 #!/bin/sh
-# Install or update QforT9 on a Franklin T9.
-# Run it on a computer connected to the T9's Wi-Fi. It asks for your ss:// link,
-# then for the T9's SSH password.
-#
-#   sh install.sh ['ss://...']
-#
-# Set T9_HOST if the T9 is not at 192.168.0.1.
+# QforMiFi installer for a computer on hotspot Wi-Fi or a local root shell.
+# MIFI_MODEL, MIFI_HOST, MIFI_LAN and MIFI_BOOT are optional overrides.
+# sh install.sh [--local] [--check | --keep | 'ss://...']
 
-url=https://github.com/PVQQ/QforT9/releases/download/v1.0.0
-host=${T9_HOST:-192.168.0.1}
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.1.0
+case "${MIFI_MODEL:-}" in
+    turbo2) gateway=hotspot.webui ;;
+    a10) gateway=mobile.hotspot ;;
+    *) gateway=192.168.0.1 ;;
+esac
+host=${MIFI_HOST:-${T9_HOST:-$gateway}}
 
-say() { echo "QforT9: $*"; }
+say() { echo "QforMiFi: $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
 
 # Read an ss:// link on stdin. Print the four settings as lines for settings.conf.
@@ -89,7 +90,7 @@ fetch() {
 
 # Read only the entry for the archive. Do not let a manifest choose local paths.
 verify() {
-    expected=$(awk '$2 == "QforT9.tar.gz" && NF == 2 {print $1}' "$tmp/SHA256SUMS")
+    expected=$(awk '$2 == "QforMiFi.tar.gz" && NF == 2 {print $1}' "$tmp/SHA256SUMS")
     case "$expected" in *[!0-9a-f]*) return 1 ;; esac
     [ "${#expected}" = 64 ] || return 1
     if command -v sha256sum >/dev/null; then
@@ -102,7 +103,7 @@ verify() {
     [ "${actual%% *}" = "$expected" ]
 }
 
-# Runs on the T9, from the unpacked package. An update keeps the lists, and the
+# Runs on the hotspot, from the unpacked package. An update keeps the lists, and the
 # settings that are not in the link. If it fails, the previous version comes back.
 setup() {
     cat <<'EOF'
@@ -110,32 +111,48 @@ set -e
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
-base=/data/qfort9 old=/run/qfort9.old init=/etc/init.d/qfort9 pid=/run/qfort9/main.pid
+base=/data/qfort9 init=/etc/init.d/qfort9 pid=/run/qfort9/main.pid
 if [ -d /data/t9proxy ]; then
     echo "Remove the older t9proxy first: /data/t9proxy/t9proxy uninstall; rm -r /data/t9proxy"
     exit 1
 fi
 cd "$(dirname "$0")/qfort9"
-log=${PWD%/*}/log
+log=${PWD%/*}/log old=${PWD%/*}/old
 
-# Keep a copy of the current version and its state.
-rm -rf $old $base/*.new
-trap 'rm -rf $old' EXIT
+# The request is data, never a shell script. Recheck everything on target.
+. ./device.sh
+{
+    read -r requested_model
+    read -r requested_lan
+    read -r boot
+    read -r action
+} <request
+rm request
+mkdir /run/qfort9.install 2>/dev/null || reject "Another installer is active. If it was interrupted, reboot and retry."
+trap 'rmdir /run/qfort9.install' EXIT
 trap 'exit 1' HUP INT TERM
-if [ -d $base ]; then
-    mkdir $old
-    cp -R $base $old/base
-    if [ -f $init ]; then cp -p $init $old/init; fi
-fi
-main=$(cat $pid 2>/dev/null) || :
-running=$($base/qfort9 status 2>/dev/null | grep '^service: *running') || :
-
+configure_device
 # Prepare and check everything before touching /data.
 gzip -t sslocal.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
 for f in direct.txt proxy.txt; do
     if [ -f $base/$f ]; then cp $base/$f $f; fi
 done
+if [ -s $base/settings.conf ]; then
+    if [ -n "$requested_lan" ]; then
+        # Preserve comments and formatting when an update keeps the interface.
+        saved_lan=$(sed -n "s/^LAN='\([A-Za-z0-9_.-]*\)'.*/\1/p" settings.conf | tail -n 1)
+        if [ "$lan" != "$saved_lan" ]; then echo "LAN='$lan'" >>server.new; fi
+    fi
+else
+    echo "LAN='$lan'" >>server.new
+fi
+if [ "$action" = check ] && [ ! -s $base/settings.conf ]; then
+    printf "%s\n" "SERVER='192.0.2.1'" "PASSWORD='probe'" >>server.new
+elif [ ! -s $base/settings.conf ] && ! grep -q '^SERVER=' server.new; then
+    echo "The first install needs your ss:// link."
+    exit 1
+fi
 if [ -f server.new ]; then
     awk '{ key = $0; sub(/=.*/, "", key) }
          NR == FNR { new[key] = $0; next }
@@ -144,11 +161,21 @@ if [ -f server.new ]; then
          END { for (key in new) if (!done[key]) print new[key] }' server.new settings.conf >settings.new
     mv settings.new settings.conf
     rm server.new
-elif [ ! -s $base/settings.conf ]; then
-    echo "The first install needs your ss:// link."
-    exit 1
 fi
-if ! T9_BASE=$PWD sh ./qfort9 check >$log 2>&1; then cat $log; exit 1; fi
+if ! T9_BASE=$PWD sh ./qfort9 probe >$log 2>&1; then cat $log; exit 1; fi
+if [ "$action" = check ]; then echo "QforMiFi: preflight passed"; exit 0; fi
+
+# Keep a copy of the current version and its state.
+if [ -d $base ]; then
+    mkdir "$old"
+    cp -R $base "$old"/base
+    if [ -f $init ]; then cp -p $init "$old"/init; fi
+elif [ -e "$init" ]; then
+    reject "An old startup entry exists without its installation. Check $init first."
+fi
+main=$(cat $pid 2>/dev/null) || :
+running=$($base/qfort9 status 2>/dev/null | grep '^service: *running') || :
+
 
 # Copy the files in this folder to /data. It has no room for two copies of
 # sslocal.gz. The running proxy uses a copy in memory.
@@ -160,7 +187,8 @@ put() {
         if [ "$f" = sslocal.gz ]; then rm -f $base/$f; fi
         cp "$f" "$base/$f.new" && sync && mv "$base/$f.new" "$base/$f" || return 1
     done
-    chmod 755 $base/qfort9
+    chmod 755 $base/qfort9 || return 1
+    if [ -f "$base/qformifi" ]; then chmod 755 "$base/qformifi"; fi
 }
 
 # Go back to the version, the service and the start at boot from before.
@@ -169,12 +197,15 @@ put_back() {
     # A proxy that was just started needs a moment to write its number.
     sleep 2
     if [ "$(cat $pid 2>/dev/null)" != "$main" ]; then $base/qfort9 stop; fi
-    cd $old/base && put || bad=1
+    for f in model boot device.sh qformifi; do
+        [ -e "$old/base/$f" ] || rm -f "$base/$f"
+    done
+    cd "$old"/base && put || bad=1
     # "check" unpacks the previous sslocal, also if the proxy never stopped.
     if [ -n "$running" ]; then $base/qfort9 check && $base/qfort9 start || bad=1; fi
-    if [ -f $old/init ]; then
-        cp -p $old/init $init && update-rc.d qfort9 defaults >/dev/null || bad=1
-    else
+    if [ -f "$old"/init ]; then
+        cp -p "$old"/init $init && update-rc.d qfort9 defaults >/dev/null || bad=1
+    elif [ -f $init ]; then
         rm -f $init
         update-rc.d qfort9 remove >/dev/null 2>&1
     fi
@@ -192,12 +223,22 @@ finish() {
     rm -f $base/*.new
     cat $log
     # 3 means that it works, but could not be set to start at boot.
-    if [ $result != 0 ] && [ $result != 3 ] && [ -d $old ]; then
-        (echo "This did not work. Putting the previous version back.")
-        put_back </dev/null >$log 2>&1
-        cat $log
+    if [ $result != 0 ] && [ $result != 3 ]; then
+        if [ -d "$old" ]; then
+            (echo "This did not work. Putting the previous version back.")
+            put_back </dev/null >$log 2>&1
+            cat $log
+        elif [ -d "$base" ]; then
+            # Fresh install. No previous files or startup entry existed.
+            if [ -x "$base/qfort9" ]; then
+                sleep 2
+                "$base/qfort9" uninstall </dev/null >$log 2>&1
+            fi
+            for f in *; do [ ! -f "$f" ] || rm -f "$base/$f"; done
+            rmdir "$base" 2>/dev/null
+        fi
     fi
-    rm -rf $old
+    rmdir /run/qfort9.install
     exit $result
 }
 
@@ -209,22 +250,39 @@ $base/qfort9 install </dev/null >>$log 2>&1
 EOF
 }
 
-# Unpacks the package on the T9 and runs the setup. Keep it short: old SSH
+# Unpacks the package on the hotspot and runs the setup. Keep it short: old SSH
 # servers refuse commands over 1024 bytes.
-unpack='umask 077; new=/run/qfort9.new; rm -rf $new
-mkdir $new && tar -xf - -C $new && sh $new/setup
+unpack='umask 077; new=$(mktemp -d /run/qfort9.XXXXXX) || exit 1
+tar -xf - -C $new && sh $new/setup
 result=$?; rm -rf $new; exit $result'
 
 main() {
-    # On the T9 itself, there is no need for SSH, and only /run has room.
-    if cat /proc/device-tree/model /proc/cpuinfo 2>/dev/null | grep -qE 'R717|MDM9207'; then here=1 TMPDIR=/run
-    else here=''; command -v ssh >/dev/null || die "ssh is missing on this computer"; fi
-
+    here='' action=install
+    if [ "${1:-}" = --local ]; then here=1; shift; fi
+    [ "$#" -le 1 ] || die "usage: sh install.sh [--local] [--check | --keep | ss://...]"
     link=${1:-}
     case "$link" in
-        --update) url=https://github.com/PVQQ/QforT9/releases/latest/download; link='' ;;
+        --update) url=https://github.com/PVQQ/QforMiFi/releases/latest/download; link=''; here=1 ;;
         --keep) link='' ;;
+        --check) link=''; action=check ;;
+        -*) die "unknown option" ;;
     esac
+    case "${MIFI_MODEL:-}" in
+        t9|t10|a10|tmohs1|linkzone2|turbo2|'') ;;
+        *) die "set MIFI_MODEL to t9, t10, a10, tmohs1, linkzone2 or turbo2" ;;
+    esac
+    case "${MIFI_LAN:-}" in *[!A-Za-z0-9_.-]*) die "invalid MIFI_LAN" ;; esac
+    case "${MIFI_BOOT:-}" in manual|sysv|'') ;; *) die "invalid MIFI_BOOT" ;; esac
+    # This only selects the transport. The target verifies the actual product.
+    if { [ "${1:-}" = --keep ] && [ -x /data/qfort9/qfort9 ]; } ||
+       cat /proc/device-tree/model /proc/cpuinfo /etc/model 2>/dev/null |
+           tr '\000' '\n' | grep -qiE 'R717|RT410|MW43TM|TMOHS1|CT2MHS01|MDM9[0-9]{3}|Franklin (T9|A10|T10)|Alcatel LINKZONE 2'; then here=1; fi
+    if [ -n "$here" ]; then
+        [ "$(id -u)" = 0 ] || die "run locally as root"
+        TMPDIR=/run
+    else
+        command -v ssh >/dev/null || die "ssh is missing on this computer"
+    fi
     if [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
         echo "Paste your Shadowsocks link (ss://...) and press Enter."
         echo "To update and keep the server you already set, just press Enter."
@@ -248,13 +306,13 @@ main() {
         say "downloading"
         mkdir "$tmp/src"
         fetch SHA256SUMS >"$tmp/SHA256SUMS" || die "cannot download SHA256SUMS"
-        fetch QforT9.tar.gz >"$tmp/src.tgz" || die "the download failed"
+        fetch QforMiFi.tar.gz >"$tmp/src.tgz" || die "the download failed"
         verify || die "SHA256 verification failed, nothing installed"
         gzip -dc "$tmp/src.tgz" | tar -xf - -C "$tmp/src" || die "the download is damaged"
         rm -f "$tmp/src.tgz"
         src=$(echo "$tmp"/src/*)
         if [ "${1:-}" = --update ]; then
-            sh "$src/install.sh" --keep || die "update failed"
+            sh "$src/install.sh" --local --keep || die "update failed"
             exit 0
         fi
     fi
@@ -262,12 +320,13 @@ main() {
     cp "$src"/qfort9/* "$tmp/qfort9/" || die "cannot copy the files"
 
     cp "$src/install.sh" "$tmp/qfort9/update.sh" || die "missing installer"
+    printf '%s\n' "${MIFI_MODEL:-}" "${MIFI_LAN:-}" "${MIFI_BOOT:-}" "$action" >"$tmp/qfort9/request" || die "cannot prepare request"
     setup >"$tmp/setup" || die "cannot prepare setup"
 
     if [ -n "$here" ]; then
         sh "$tmp/setup"
     else
-        say "connecting to the T9 at $host. Enter its SSH password if asked."
+        say "connecting to the hotspot at $host. Enter its SSH password if asked."
         # Old SSH servers need the two older algorithms. "setup" goes last, so it is
         # missing if the connection breaks.
         COPYFILE_DISABLE=1 tar -cf - -C "$tmp" qfort9 setup |

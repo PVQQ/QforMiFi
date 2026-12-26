@@ -1,5 +1,5 @@
 #!/bin/sh
-# QforT9: transparent Shadowsocks proxy for the Franklin T9 (R717) hotspot.
+# QforMiFi: transparent Shadowsocks proxy for Linux LTE hotspots.
 # Hotspot clients -> iptables TPROXY -> sslocal -> your server.
 # While the rules are set, traffic is dropped if sslocal is down.
 
@@ -14,7 +14,7 @@ base=${T9_BASE:-/data/qfort9}
 run=${T9_RUN:-/run/qfort9}
 init=/etc/init.d/qfort9
 
-version=v1.0.0
+version=v1.1.0
 port=60080          # sslocal, transparent proxy
 dns_port=60053      # DNS for clients
 help_port=60054     # DNS between dnsmasq and sslocal
@@ -25,7 +25,7 @@ nf=/proc/sys/net/bridge/bridge-nf-call
 private4='0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4'
 private6='::1/128 fc00::/7 fe80::/10 ff00::/8'
 
-say() { echo "qfort9: $*"; }
+say() { echo "qformifi: $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
 
 # Delete files of ours in the run directory, by name.
@@ -139,7 +139,7 @@ write_config() {
     #   proxy mode:  devices -> sslocal. Its local DNS server is dnsmasq, which
     #                knows only the direct domains and refuses the rest.
     #   direct mode: devices -> dnsmasq. It asks sslocal about the domains in
-    #                proxy.txt and the T9 itself about the rest.
+    #                proxy.txt and the hotspot itself about the rest.
     {
         echo 'bind-interfaces'
         echo 'no-resolv'
@@ -231,7 +231,7 @@ check_table() {
         policy=$(ip "$family" rule) || die "cannot read $family policy rules"
         if echo "$policy" | grep -Eq "(lookup|table)[[:space:]]+$table([[:space:]]|$)" ||
            [ -n "$(ip "$family" route show table "$table" 2>/dev/null)" ]; then
-            die "$family routing table $table is in use. Leave it free for QforT9."
+            die "$family routing table $table is in use. Leave it free for QforMiFi."
         fi
     done
 }
@@ -569,7 +569,7 @@ start() {
     launch || { stop; return 1; }
 }
 
-# Runs in the background, so a problem here cannot hold up the T9's own startup.
+# Runs in the background, so a problem here cannot hold up the hotspot's own startup.
 boot() {
     if running; then return 0; fi
     check_table
@@ -617,6 +617,8 @@ restart() {
 status() {
     if running; then echo "service:  running"; else echo "service:  stopped"; fi
     echo "version:  $version"
+    if [ -s "$base/model" ]; then echo "model:    $(cat "$base/model")"; fi
+    if [ -s "$base/boot" ]; then echo "startup preference: $(cat "$base/boot")"; fi
     p=$(pid_of sslocal)
     if alive "$p"; then
         echo "sslocal:  running, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB of memory"
@@ -624,48 +626,82 @@ status() {
     if (load) >/dev/null 2>&1; then
         load
         if fw_ok; then echo "firewall: set"; else echo "firewall: not set"; fi
+        echo "LAN:      $LAN"
         echo "default:  $DEFAULT, IPv6 $IPV6"
     fi
     free 2>/dev/null | awk '/^Mem/ {print "free RAM: " int($4/1024) " MB"}'
     [ ! -s "$run/log" ] || { echo "last messages:"; tail -n 8 "$run/log"; }
 }
 
-# Check everything the proxy needs, the settings and the lists, without changing
-# any traffic.
+# Exercise the exact rules used in each mode in a private, unhooked chain.
+# IPv6 block mode needs REJECT but does not need IPv6 TPROXY.
+test_chain() {
+    scratch=T9_TEST_$$
+    "$1" -t "$2" -N "$scratch" || return 1
+    result=0
+    populate "$1" "$2" "$scratch" "$3" || result=1
+    unchain "$1" "$2" "$scratch" || result=1
+    return "$result"
+}
+
+# The LAN resolver is required for direct domains. On the little-endian
+# target /proc lists local IPv4 socket addresses in reverse byte order.
+lan_dns() {
+    awk -v ip="$1" '
+        BEGIN {
+            split(ip, a, "[.]")
+            target = sprintf("%02X%02X%02X%02X:0035",a[4],a[3],a[2],a[1])
+        }
+        $2 == target || $2 == "00000000:0035" { ok = 1 }
+        END {exit !ok}' /proc/net/udp
+}
+
+# During a preflight use private scratch space for the new executable. Changing
+# the installed copy here could break crash recovery for a running service.
+probe() {
+    check probe
+}
+
 check() {
     check_table
     load
     check_lists
+    for c in iptables ip6tables ip dnsmasq gzip sed grep awk tail md5sum; do
+        command -v "$c" >/dev/null || die "missing command: $c"
+    done
+    addr=$(lan_ip)
+    [ -n "$addr" ] || die "no IPv4 address on $LAN"
+    lan_dns "$addr" || die "no IPv4 DNS listener on $LAN port 53"
+    test_chain iptables mangle T9_PROXY || die "IPv4 TPROXY or addrtype unavailable"
+    test_chain iptables nat T9_DNS || die "IPv4 DNS REDIRECT unavailable"
+    test_chain ip6tables filter T9_V6DNS || die "IPv6 REJECT unavailable"
+    if [ "$IPV6" = proxy ]; then
+        test_chain ip6tables mangle T9_PROXY || die "IPv6 TPROXY or addrtype unavailable"
+    fi
     bad=0
-    for c in iptables ip6tables ip dnsmasq gzip sed grep awk tail; do
-        command -v $c >/dev/null || { say "missing command: $c"; bad=1; }
-    done
-    for t in iptables ip6tables; do
-        to=127.0.0.1; [ $t = iptables ] || to=::1
-        for tb in mangle filter; do unchain $t $tb T9_TEST; $t -t $tb -N T9_TEST; done
-        $t -t mangle -A T9_TEST -m addrtype --dst-type LOCAL -j RETURN || { say "$t: no addrtype"; bad=1; }
-        $t -t mangle -A T9_TEST -p udp -j TPROXY --on-ip $to --on-port $port --tproxy-mark $mark/$mark || { say "$t: no TPROXY"; bad=1; }
-        $t -A T9_TEST -j REJECT || { say "$t: no REJECT"; bad=1; }
-        for tb in mangle filter; do unchain $t $tb T9_TEST; done
-    done
-    unchain iptables nat T9_TEST
-    iptables -t nat -N T9_TEST
-    iptables -t nat -A T9_TEST -p udp -j REDIRECT --to-ports $dns_port || { say "iptables: no REDIRECT"; bad=1; }
-    unchain iptables nat T9_TEST
+    mode=$1
     if ! running; then
         for v in '-4 0.0.0.0/0' '-6 ::/0'; do
             set -- $v
+            if [ "$1" = -6 ] && [ "$IPV6" = block ]; then continue; fi
             route_up "$1" "$2" && routed "$1" || { say "ip $1: no policy routing"; bad=1; }
             route_down "$1" "$2"
         done
     fi
-    [ $bad = 0 ] || die "this T9 is missing something the proxy needs. Your traffic is unchanged."
-    prepare
+    [ $bad = 0 ] || die "required policy routing is unavailable"
+    if [ "$mode" = probe ]; then
+        (run=$(mktemp -d /run/mifi.XXXXXX) || exit 1
+         trap 'rm -rf "${run:?}"' EXIT
+         prepare) || exit 1
+    else
+        prepare
+    fi
     say "check passed"
 }
 
 no_boot() {
-    rm -f /etc/init.d/qfort9
+    [ -e "$init" ] || return 0
+    rm -f "$init" || die "cannot remove the startup script"
     update-rc.d qfort9 remove >/dev/null 2>&1
 }
 
@@ -675,6 +711,10 @@ install() {
     no_boot
     tidy
     launch || { stop; die "not installed. Fix the problem above, then run install again."; }
+    if [ "$(cat "$base/boot" 2>/dev/null)" = manual ]; then
+        say "installed. Manual startup: run $base/qformifi start after each reboot."
+        return 0
+    fi
     cat >$init <<EOF
 #!/bin/sh
 ### BEGIN INIT INFO
@@ -711,7 +751,7 @@ uninstall() {
 purge() {
     [ "$base" = /data/qfort9 ] && [ "$run" = /run/qfort9 ] || die "unexpected directories"
     [ ! -L "$base" ] && [ ! -L "$run" ] || die "unexpected symlink"
-    printf 'Delete QforT9, settings and lists? Type DELETE to confirm: '
+    printf 'Delete QforMiFi, settings and lists? Type DELETE to confirm: '
     read -r answer && [ "$answer" = DELETE ] || die "cancelled"
     lock
     uninstall
@@ -721,16 +761,16 @@ purge() {
     unlock
     trap - EXIT
     rmdir /run/qfort9 2>/dev/null || :
-    say "deleted QforT9 and its settings"
+    say "deleted QforMiFi and its settings"
 }
 
 [ "${1:-}" != version ] || { echo "$version"; exit 0; }
 [ "$(id -u)" = 0 ] || die "run this as root"
 mkdir -p "$run" || die "cannot create $run"
 case "$1" in
-    start|stop|restart|check|install|uninstall|boot) lock; "$1" ;;
+    start|stop|restart|check|probe|install|uninstall|boot) lock; "$1" ;;
     status|main|purge) "$1" ;;
     update) exec sh "$base/update.sh" --update ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
-    *) echo "Usage: qfort9 install | start | stop | restart | status | version | log | check | update | uninstall | purge"; exit 2 ;;
+    *) echo "Usage: qformifi install | start | stop | restart | status | version | log | check | update | uninstall | purge"; exit 2 ;;
 esac

@@ -67,7 +67,7 @@ for pair in PORT=443 PORT=65535 SERVER=node.example.com SERVER=2001:DB8::1 DNS=2
     with "$pair"; is "$pair" "$(run 'load && echo fine')" fine
 done
 for pair in PORT=0 PORT=65536 PORT=x PORT= SERVER= PASSWORD= SERVER=1.2.3.999 SERVER=:::: SERVER=1:2 SERVER=::1/64 SERVER=a/b DNS= DNS=1.1.1 DNS=:::: DNS=1.1.1.1/8 DNS=one IPV6=x DEFAULT=x METHOD=A LAN=; do
-    with "$pair"; is "$pair" "$(run 'load && echo fine' | grep -c 'qfort9: ERROR')" 1
+    with "$pair"; is "$pair" "$(run 'load && echo fine' | grep -c 'qformifi: ERROR')" 1
 done
 with PORT=00443; is 'PORT=00443' "$(run 'load; write_config 127.0.0.1; sed -n "s/.*server_port\":\([^,]*\),.*/\1/p" $run/config.json')" 443
 
@@ -77,7 +77,7 @@ for e in 1.2.3.4 0.0.0.0/0 10.0.0.0/8 ::1 :: 1:: ::/0 2001:db8::/32 2001:DB8::1/
     example.com '*.Example.com' .example.com a_b.x-y.test com '# a note' 'example.com # a note'; do is "entry $e" "$(entry "$e")" fine; done
 for e in :::: ::: 1:2 :1 1: 12345::1 g::1 1::2::3 1:2:3:4:5:6:7:8:9 1:2:3:4:5:6:7:8:: ::1.2.3.999 1.2.3.4:5 fe80::1%eth0 fe80::/129 ::1/ ::1/08 ::1/6/4 \
     1.2.3 1.2.3.4.5 256.1.1.1 010.0.0.1 1..2.3 1.2.3.4/33 1.2.3.4/ / example.com/24 'two words' -a.com a-.com a..com ex*mple.com; do
-    is "entry $e" "$(entry "$e" | grep -c 'qfort9: ERROR')" 1
+    is "entry $e" "$(entry "$e" | grep -c 'qformifi: ERROR')" 1
 done
 cp qfort9/direct.txt qfort9/proxy.txt "$tmp/base/"; is 'lists as shipped' "$(run 'check_lists && echo fine')" fine
 

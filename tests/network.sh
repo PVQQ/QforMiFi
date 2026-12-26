@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs QforT9 between simulated devices, a T9, a server and the internet.
+# Runs QforMiFi between simulated clients, a hotspot, a server and the internet.
 # It changes /data, /etc/init.d and root's password and shell, so run it only on
 # a machine you can throw away, as root:  THROWAWAY=yes tests/network.sh
 #
@@ -43,7 +43,8 @@ password='p"a\$s w@:/%&|#'
 ip netns exec net python3 net.py serve "$tmp/dns.log" &
 ip netns exec srv "$SS/ssserver" -s '[::]:8388' -k "$password" -m chacha20-ietf-poly1305 -U >"$tmp/srv.log" 2>&1 &
 ip netns exec t9 dnsmasq -k -C /dev/null --bind-interfaces --listen-address=192.168.0.1 --no-resolv --server=10.64.0.1 \
-    --address=/mobile.hotspot/192.168.0.1 --cache-size=0 --user=root -x "$tmp/dnsmasq.pid" &
+    --address=/mobile.hotspot/192.168.0.1 --address=/hotspot.webui/192.168.0.1 \
+    --cache-size=0 --user=root -x "$tmp/dnsmasq.pid" &
 trap 'on_t9 $base/qfort9 stop >/dev/null 2>&1; kill $(jobs -p) 2>/dev/null' EXIT
 
 # ---------- helpers ----------
@@ -96,6 +97,7 @@ for mode in block proxy; do
     is 'DNS, direct name' "$(dev dns www.direct.test A)" 203.0.113.80
     is 'DNS, proxied name below a direct one' "$(dev dns px.direct.test A)" 203.0.113.82
     is 'DNS, admin page' "$(dev dns mobile.hotspot A)" 192.168.0.1
+    is 'DNS, AT&T admin page' "$(dev dns hotspot.webui A)" 192.168.0.1
     is 'DNS to another server is caught' "$(dev dns other.test A 8.8.8.8)" 203.0.113.81
     is 'DNS over IPv6 is refused' "$(dev dns other.test A 2001:db8:a::1)" 'failed ConnectionRefusedError'
     is 'the carrier saw only direct names' "$(looked_up carrier)" www.direct.test.
@@ -262,24 +264,27 @@ rm -rf $base
 
 # ---------- the one-step installer ----------
 
-# Root logs in to the T9 over SSH and gets a BusyBox shell.
+# Both SSH and local installs see the same synthetic board in their own mount
+# namespaces. Keep the inode when changing models so the bind mount follows it.
+test_board() { printf 'Hardware : %s\n' "$1" >"$tmp/cpuinfo"; }
+test_board R717
 printf '#!/usr/bin/busybox ash\nexec busybox ash "$@"\n' >/opt/t9sh; chmod +x /opt/t9sh; echo /opt/t9sh >>/etc/shells
 usermod -s /opt/t9sh root; echo root:frk | chpasswd
 dropbearkey -t rsa -f "$tmp/host_key" >/dev/null 2>&1
-on_t9 "${DROPBEAR:-dropbear}" -F -E -r "$tmp/host_key" -p 192.168.0.1:22 2>"$tmp/ssh.log" &
+on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo || exit 1; shift; exec "$@"' sh "$tmp/cpuinfo" \
+    "${DROPBEAR:-dropbear}" -F -E -r "$tmp/host_key" -p 192.168.0.1:22 2>"$tmp/ssh.log" &
 
 # The package as GitHub packs it, and the installer that downloads it from here
 pack_web() {
-    (cd "$pack" && tar -czf "$tmp/web/QforT9.tar.gz" --transform 's|^\.|QforT9|' .)
-    (cd "$tmp/web" && sha256sum QforT9.tar.gz >SHA256SUMS)
+    (cd "$pack" && tar -czf "$tmp/web/QforMiFi.tar.gz" --transform 's|^\.|QforMiFi|' .)
+    (cd "$tmp/web" && sha256sum QforMiFi.tar.gz >SHA256SUMS)
 }
 pack_web; sed 's|^url=.*|url=http://203.0.113.90:8000|' "$pack/install.sh" >"$tmp/web/install.sh"
 (cd "$tmp/web" && exec ip netns exec net python3 -m http.server 8000 >/dev/null 2>&1) &
 link="ss://$(printf %s "chacha20-ietf-poly1305:$password" | base64 -w0 | tr '+/' '-_' | tr -d =)@$srv:8388#my%20node"
-from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$pack/install.sh"; }
+from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$pack/install.sh" "${@:3}"; }
 # On the T9 itself, with the download and without a terminal
-from_t9() { ip netns exec t9 setsid unshare -m busybox ash -c "busybox mount --bind $tmp/cpuinfo /proc/cpuinfo; $shell" sh sh -c 'wget -qO- http://203.0.113.90:8000/install.sh | sh -s "$@"' sh "$@" </dev/null; }
-echo 'Hardware : Qualcomm Technologies, Inc MDM9207' >"$tmp/cpuinfo"
+from_t9() { ip netns exec t9 setsid unshare -m busybox ash -c "busybox mount --bind $tmp/cpuinfo /proc/cpuinfo && $shell" sh sh -c 'wget -qO- http://203.0.113.90:8000/install.sh | sh -s -- "$@"' sh "$@" </dev/null; }
 spotify() { dev dns api.spotify.com A >/dev/null; dev tcp 203.0.113.83; }     # a new lookup, as after a restart
 works() { is 'Spotify' "$(dev dns api.spotify.com A) $(dev tcp 203.0.113.83)" "203.0.113.83 $srv"; is 'the rest' "$(dev tcp 203.0.113.81)" $t9; }
 leftovers() { is 'no files left' "$(ls -d /run/qfort9.* /tmp/qfort9.* $base/*.new 2>/dev/null | wc -l)" 0; }
@@ -293,16 +298,42 @@ pack_web
 from_computer vmess://x >/dev/null; is 'wrong link' $? 1
 from_computer "$link" nope >/dev/null; is 'wrong password' $? 1
 from_computer '' | tail -n 3; is 'no link' "${PIPESTATUS[0]}" 1
+test_board 'Qualcomm Technologies, Inc MDM9207'
+from_t9 --local "$link" >/dev/null 2>&1; is 'a chipset alone is not a model' $? 1
+test_board RT410
+from_t9 --local "$link" >/dev/null 2>&1; is 'RT410 needs a carrier profile' $? 1
+test_board R717
+MIFI_HOST=192.168.0.1 MIFI_MODEL=t10 from_computer "$link" >/dev/null; is 'reject a conflicting model over SSH' $? 1
+MIFI_LAN=rmnet0 from_t9 "$link" >/dev/null 2>&1; is 'never select the cellular uplink as LAN' $? 1
+ip -n t9 link add br-lan type bridge && ip -n t9 link set br-lan up &&
+    address t9 br-lan 192.168.8.1/24 || exit 1
+from_t9 --local --check >/dev/null 2>&1; is 'ambiguous LAN without SSH' $? 1
+before=$(state)
+from_computer '' frk --check >"$tmp/report"; is 'SSH preflight without a server link' $? 0
+is 'reports the preflight result' "$(grep -c 'preflight passed' "$tmp/report")" 1
+is 'preflight leaves firewall and routing alone' "$(state)" "$before"
+ip -n t9 link del br-lan || exit 1
 is 'nothing on the T9' "$(ls -A /data | wc -l)" 0; leftovers
 part 'install from a computer, with the command in the README'
 ip netns exec dev python3 net.py answer "$link" frk bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
 works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
+is 'identified T9 over SSH' "$(cat "$base/model")" t9
 is 'password' "$(sed -n "s/^PASSWORD='\(.*\)'$/\1/p" $base/settings.conf)" "$password"
+old=$(pid main)
+from_t9 --local --check >"$tmp/report"; is 'preflight on a running hotspot' $? 0
+is 'no proxy secret in report' "$(grep -Fc -e "$password" -e "$link" "$tmp/report")" 0
+is 'preflight leaves the service running' "$(pid main)" "$old"
 part 'update'
+# A v1.0 installation only had qfort9, no saved model or boot preference.
+rm -f "$base/qformifi" "$base/model" "$base/boot"
+test_board 'Qualcomm Technologies, Inc MDM9207'
 : >$base/direct.txt
 set_to DNS 1.1.1.1; echo 203.0.113.82 >>$base/proxy.txt; echo '# my note' >>$base/settings.conf; cp $base/settings.conf $base/proxy.txt "$tmp/"
 gzip -1c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"; pack_web; old=$(pid sslocal)
 from_computer '' >/dev/null; is 'reports success' $? 0
+test_board R717
+is 'migrated a legacy T9 layout' "$(cat "$base/model") $(starts_at_boot)" 't9 4'
+is 'new and legacy commands agree' "$(on_t9 "$base/qformifi" version)" "$(q version)"
 is 'keeps an empty list' "$(wc -c <$base/direct.txt)" 0
 is 'keeps the settings and lists' "$(cmp $base/settings.conf "$tmp/settings.conf" && cmp $base/proxy.txt "$tmp/proxy.txt" && echo same)" same
 is 'has the new program' "$(cmp $base/sslocal.gz "$pack/qfort9/sslocal.gz" && [ "$old" != "$(pid sslocal)" ] && echo yes)" yes; works; leftovers
@@ -310,7 +341,9 @@ cp -R $base "$tmp/kept"
 
 part 'update cut off half way'
 sed '/^main "\$@"/d' "$pack/install.sh" >"$tmp/functions"; . "$tmp/functions"; setup >"$pack/setup"
+printf '\n\n\ninstall\n' >"$pack/qfort9/request"
 (cd "$pack" && tar -cf - qfort9 setup) >"$tmp/full.tar"
+rm -f "$pack/qfort9/request" "$pack/setup"
 for size in 3000000 $(($(tar -tvf "$tmp/full.tar" | awk '{n += 512 + int(($3 + 511) / 512) * 512} /sslocal.gz/ {exit} END {print n}')))  $(($(wc -c <"$tmp/full.tar") - 12288)); do
     head -c "$size" "$tmp/full.tar" | on_t9 sh -c "$unpack" >/dev/null 2>&1; is "after $size bytes" "$([ $? != 0 ] && echo failed)" failed
 done
@@ -367,7 +400,7 @@ sed -i '/^METHOD=/d' $base/settings.conf; from_t9 "$link"; is 'a setting is miss
 mkdir /data/t9proxy; from_t9; is 'an older t9proxy is in the way' $? 1; rmdir /data/t9proxy
 
 part 'on-device update and purge'
-sed -i 's|https://github.com/PVQQ/QforT9/releases/latest/download|http://203.0.113.90:8000|' "$base/update.sh"
+sed -i 's|https://github.com/PVQQ/QforMiFi/releases/latest/download|http://203.0.113.90:8000|' "$base/update.sh"
 on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo; /data/qfort9/qfort9 update' sh "$tmp/cpuinfo"
 is 'update from the stable release' $? 0
 works
@@ -377,5 +410,54 @@ echo DELETE | q purge >/dev/null; is 'purge confirmed' $? 0
 is 'settings removed' "$(test ! -e "$base" && echo yes)" yes
 is 'boot links removed' "$(starts_at_boot)" 0
 is 'direct after purge' "$(dev tcp 203.0.113.81)" "$t9"
+
+part 'additional hotspot profiles'
+# Exercise alternate bridge names with real traffic, on the original subnet
+# so the same client, modem, DNS and SSH sessions can be reused.
+rename_bridge() {
+    ip -n t9 link set "$1" down && ip -n t9 addr flush dev "$1" &&
+        ip -n t9 link set "$1" name "$2" && ip -n t9 link set "$2" up &&
+        address t9 "$2" 192.168.0.1/24 2001:db8:a::1/64 || exit 1
+}
+rename_bridge bridge0 br0
+for profile in t10 a10 linkzone2 tmohs1 turbo2; do
+    part "$profile on br0"
+    case "$profile" in
+        t10|a10)
+            test_board RT410
+            MIFI_HOST=192.168.0.1 MIFI_MODEL=$profile MIFI_BOOT=manual from_computer "$link" ;;
+        linkzone2)
+            test_board MW43TM
+            MIFI_BOOT=manual from_t9 --local "$link" ;;
+        tmohs1)
+            test_board TMOHS1
+            MIFI_LAN=br0 MIFI_BOOT=manual from_t9 "$link" ;;
+        turbo2)
+            test_board CT2MHS01
+            MIFI_BOOT=manual from_t9 "$link" ;;
+    esac
+    is "$profile installed" $? 0
+    is 'saved the model' "$(cat "$base/model")" "$profile"
+    is 'selected the client bridge' "$(cat "$run/lan")" br0
+    is 'manual startup' "$(cat "$base/boot") $(starts_at_boot)" 'manual 0'
+    works
+    is 'proxied UDP' "$(dev udp 203.0.113.83)" "$srv"
+    if [ "$profile" = t10 ]; then
+        old=$(pid main)
+        test_board CT2MHS01
+        from_t9 --local --keep >/dev/null 2>&1; is 'reject a changed model on update' $? 1
+        is 'model mismatch leaves the original process running' "$(pid main)" "$old"
+        test_board 'Qualcomm Technologies, Inc MDM9207'
+        from_t9 --local --keep; is 'update without a board ID' $? 0
+        is 'kept the model, bridge and boot preference' \
+            "$(cat "$base/model") $(cat "$run/lan") $(cat "$base/boot") $(starts_at_boot)" 't10 br0 manual 0'
+        works
+    fi
+    echo DELETE | on_t9 "$base/qformifi" purge >/dev/null; is "$profile purged" $? 0
+    is 'no rules left' "$(state | grep -cE 'T9_|233')" 0
+    is 'back to direct' "$(dev tcp 203.0.113.83)" "$t9"
+    leftovers
+done
+rename_bridge br0 bridge0
 
 echo; if [ $bad = 0 ]; then echo 'network tests passed'; else echo "$bad network tests FAILED"; exit 1; fi

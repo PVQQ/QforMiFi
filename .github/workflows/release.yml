@@ -54,5 +54,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sh qfort9/qfort9 version)
-          gh release create "$version" build/release/{QforT9.tar.gz,SHA256SUMS,install.sh} \
-            --target "$GITHUB_SHA" --title "QforT9 $version" --notes-file RELEASE.md --latest
+          gh release create "$version" build/release/{QforMiFi.tar.gz,QforT9.tar.gz,SHA256SUMS,install.sh} \
+            --target "$GITHUB_SHA" --title "QforMiFi $version" --notes-file RELEASE.md --latest

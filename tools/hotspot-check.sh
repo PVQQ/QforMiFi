@@ -1,5 +1,5 @@
 #!/bin/sh
-# Local, read-only comparison with the R717 layout. No root or network needed.
+# Local, read-only layout report. No root or network needed.
 # Report only bounded values. Never dump board files, addresses or credentials.
 LC_ALL=C
 export LC_ALL
@@ -17,7 +17,7 @@ space() {
 }
 
 report() {
-    echo "R717 layout comparison only. This does not confirm model or install support."
+    echo "QforMiFi layout report only. This does not confirm model or install support."
     case "$(uname -m 2>/dev/null)" in
         armv7l|armv8l) arch=arm32 ;;
         aarch64) arch=arm64 ;;
@@ -25,7 +25,9 @@ report() {
         *) arch=other-or-unknown ;;
     esac
     printf 'kernel_arch=%s\n' "$arch"
-    printf 'bridge0=%s\n' "$(present "$1/sys/class/net/bridge0")"
+    for dev in bridge0 br0 br-lan wlan0 ap0; do
+        printf '%s=%s\n' "$dev" "$(present "$1/sys/class/net/$dev")"
+    done
     printf 'init.d=%s\n' "$(present "$1/etc/init.d")"
     for dir in data run; do
         printf '%s_free_KiB=%s\n' "$dir" "$(space "$1/$dir")"
