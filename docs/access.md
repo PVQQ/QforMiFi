@@ -20,6 +20,15 @@
 
 **Back up your settings before a factory reset.** A reset clears custom settings and may change the web address, Wi-Fi, APN and startup configuration. You can check the version or change the SIM without resetting the hotspot. For each reset below, leave the battery installed and the hotspot powered on. Reconnect using the factory Wi-Fi details after it restarts. If the reset button is disabled, contact the administrator.
 
+<a id="imei"></a>
+## Check the Franklin T9 IMEI
+
+In **Tools → IMEI and firmware**, select **Read from T9**. The hotspot requests its factory About page only when you ask. It returns the last four digits and the available R717 software, firmware and Web app versions. You can also check **About → Account → IMEI** on the factory dashboard.
+
+Select **Show full IMEI** over HTTP or HTTPS. The number is masked again after 20 seconds or when you select **Hide**. Closing the panel, leaving the page or signing out clears the result. HTTP sends the IMEI in clear text. Use trusted Wi-Fi or switch to HTTPS. Keep screenshots private.
+
+This read-only panel is exclusive to the T9. It has been tested with simulated firmware responses. If the firmware requires a separate sign-in or returns a different format, check the factory dashboard. QforMiFi does not collect the factory password or include the IMEI in logs, backups or browser storage.
+
 <a id="t9"></a>
 
 ## Franklin T9 · R717 · T-Mobile

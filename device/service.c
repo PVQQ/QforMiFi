@@ -18,6 +18,7 @@ static unsigned job_id;
 static pid_t timer;
 static time_t blocked;
 static int failures;
+static struct in_addr manager_ip;
 static volatile sig_atomic_t quit;
 static void stop(int sig) { (void)sig; quit=1; }
 static time_t clock_s(void) {
@@ -99,6 +100,8 @@ static int execute(const char *action, byte *data, size_t *len, bool async, bool
     if (child==0) {
         setsid();
         if (dup2(in,0)<0 || dup2(out,1)<0 || !freopen("/dev/null","w",stderr)) _exit(1);
+        if (!strcmp(action,"t9info") || !strcmp(action,"t9imei"))
+            _exit(t9_about(manager_ip,!strcmp(action,"t9imei")));
         if (!async && output) alarm(60);
         execl("/bin/sh","sh","./web-api.sh",action,(char *)NULL);
         _exit(1);
@@ -201,6 +204,7 @@ static int dispatch(Request *req, byte *data, size_t *len, int *status) {
     }
     struct Op { const char *name; size_t max; bool async, output; };
     static const struct Op ops[]={
+        {"t9info",0,0,1},{"t9imei",0,0,1},
         {"status",0,0,1},{"rules",0,0,1},{"stats",0,0,1},{"diagnose",0,0,1},
         {"logs",0,0,1},{"nodes",0,0,1},{"ping",3,0,1},{"auto",2,0,0},
         {"put",8300,0,0},{"remove",3,0,0},{"use",3,1,0},{"switch",8193,1,0},
@@ -256,6 +260,7 @@ static bool address_matches(int server, const char *iface, struct in_addr ip) {
 }
 
 static int serve(Identity *id, const char *iface, struct in_addr ip) {
+    manager_ip=ip;
     char lockname[300];
     snprintf(lockname,sizeof lockname,"%s/web.lock",rundir);
     int lock=open(lockname,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);

@@ -124,6 +124,8 @@ def exercise(client, run, password, snapshot):
     assert not call('/.web.auth', expected=404)
     call('/', headers={'Host': 'localhost'}, expected=400)
     call('status', expected=403)
+    call('t9info', expected=403)
+    call('t9imei', expected=403)
     call('save', b'ignored', 403)
     assert not (run / 'saved').exists()
     client.login(password)
@@ -133,6 +135,13 @@ def exercise(client, run, password, snapshot):
                     {'Content-Type': 'text/plain'}, {'X-QforMiFi-Token': None}):
         call('status', headers=headers, expected=400)
     assert b'model=t9\n' in call('status')
+    # Missing model, arbitrary arguments and unknown actions must all fail closed.
+    assert call('t9info', expected=502) == b'unavailable'
+    assert call('t9imei', expected=502) == b'unavailable'
+    call('t9imei', b'anything\n', 400)
+    call('t9imei', headers={'Origin': other}, expected=400)
+    call('t9info', b'anything\n', 400)
+    call('t9set', expected=400)
     call('auto', b'1\n')
     call('auto', b'0\r', 400)
     assert (run / 'auto').read_bytes() == b'1\n'
@@ -165,6 +174,8 @@ def exercise(client, run, password, snapshot):
     assert not list(run.glob('.private.*'))
 
     call('logout')
+    call('t9info', expected=403)
+    call('t9imei', expected=403)
     call('status', expected=403)
     client.login(password)
     changed = secrets.token_hex(16).encode()
@@ -197,6 +208,7 @@ def browser_test(origin, password, run):
         mobile.on('pageerror', lambda e: errors.append(str(e)))
         requests = []
         mobile.on('request', lambda req: requests.append(req.url))
+        mobile.clock.install()
         mobile.goto(origin + '/')
         assert not any(url.endswith(('.js', '.css')) for url in requests)
         assert mobile.locator('.logo').evaluate("el => el.getBoundingClientRect().width <= 40")
@@ -210,7 +222,46 @@ def browser_test(origin, password, run):
         mobile.locator('#home').wait_for(state='visible', timeout=12000)
         assert mobile.locator('#model').text_content() == 'Franklin T9'
         assert mobile.locator('#version').text_content() == 'v1.4.1'
+        # Use the real embedded page, credentials and transport on both schemes.
+        # The local About reader is exercised separately against the mock modem.
+        reads = []
+
+        def about(route):
+            req = route.request
+            assert req.method == 'POST' and not req.post_data_buffer
+            assert req.headers.get('origin') == origin
+            assert re.fullmatch('[a-f0-9]{64}', req.headers['x-qformifi-token'])
+            action = req.url.rsplit('/', 1)[1]
+            reads.append(action)
+            field = 'imei=000000000001234' if action == 't9imei' else 'last4=1234'
+            route.fulfill(body=field + '\nsoftware=R717F21.FR.1311\n')
+
+        for action in ('t9info', 't9imei'):
+            mobile.route(origin + '/ctl/' + action, about)
+        from playwright.sync_api import expect
+        mobile.locator('[data-tab="tools"]').click()
+        mobile.locator('#imeiHelp summary').click()
+        expect(mobile.locator('#plainT9')).to_be_visible(visible=origin.startswith('http:'))
+        assert not reads
+        mobile.locator('[data-action="t9info"]').click()
+        box, full = mobile.locator('#about'), mobile.locator('#full')
+        expect(box).to_contain_text('•••• 1234')
+        assert reads == ['t9info'] and '000000000001234' not in mobile.content()
+        full.click()
+        expect(box).to_contain_text('000000000001234')
+        expect(full).to_have_text('Hide')
+        full.click()
+        expect(box).to_contain_text('•••• 1234')
+        full.click()
+        expect(box).to_contain_text('000000000001234')
+        mobile.clock.fast_forward(21000)
+        expect(box).to_contain_text('•••• 1234')
+        assert reads == ['t9info', 't9imei', 't9imei']
+        assert '000000000001234' not in mobile.content()
+        full.click()
+        expect(box).to_contain_text('000000000001234')
         mobile.locator('#logout').click()
+        expect(box).to_be_empty()
         mobile.locator('#login').wait_for(state='visible')
         assert not errors, errors
         mobile.close()
@@ -235,7 +286,82 @@ def browser_test(origin, password, run):
         assert (run / 'saved').read_bytes() == rules('# 新规则\nexample.org\n'.encode())
 
 
+def t9_test():
+    """Exercise the actual factory reader with a loopback-only fixture."""
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class About(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            assert self.path == '/cgi-bin/about.index.cgi'
+            assert not self.headers.get('Cookie') and not self.headers.get('Authorization')
+            assert json.loads(self.rfile.read(int(self.headers['Content-Length']))) == {
+                'command': 'load', 'params': 'null'}
+            self.send_response(self.server.status)
+            self.send_header('Content-Length', str(len(self.server.reply)))
+            self.end_headers()
+            self.wfile.write(self.server.reply)
+
+    harness = r"""
+#include "t9.c"
+int main(int argc, char **argv) {
+    struct in_addr ip;
+    if (inet_pton(AF_INET,"127.0.0.2",&ip)!=1) return 1;
+    if (argc==1) return t9_about(ip,false);
+    return fetch_about(ip,atoi(argv[1]),argc>2);
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.2', 0), About) as server:
+        reader = Path(tmp) / 'reader'
+        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I',
+                        BINARY.parents[1] / 'device', '-x', 'c', '-', '-o', reader],
+                       input=harness.encode(), check=True)
+        (Path(tmp) / 'model').write_text('t10\n')
+        assert subprocess.run([reader], cwd=tmp, timeout=5).returncode == 7
+        (Path(tmp) / 'model').write_text('t9\n')
+        Thread(target=server.serve_forever, daemon=True).start()
+
+        def check(data, want=b'', full=False, status=200):
+            server.status = status
+            server.reply = data if isinstance(data, bytes) else json.dumps(data).encode()
+            run = subprocess.run([reader, str(server.server_port)] + (['full'] if full else []),
+                                 cwd=tmp, capture_output=True, timeout=5)
+            assert run.returncode == (0 if want else 7), run.returncode
+            assert run.stdout == want and not run.stderr
+
+        record = dict(model='Franklin R717', software_version='R717F21.FR.1311',
+                      firmware_version='R717F21.FR.M1311', web_app_version='R717F21.FR.A1311',
+                      imei='000000000001234', imsi='not-for-output', wifi_password='"imei":"xyz"',
+                      irrelevant=[{'imei': '000000000000009'}, True, None, 1.25])
+        versions = b'software=R717F21.FR.1311\nfirmware=R717F21.FR.M1311\nweb=R717F21.FR.A1311\n'
+        check(dict(result='S_OK', data=record), b'last4=1234\n' + versions)
+        check(record, b'imei=000000000001234\n' + versions, full=True)
+        check(dict(record, imei=100000000001234), b'last4=1234\n' + versions)
+        check(dict(record, model='RT410'))
+        check(dict(result='LOGIN_REQUIRED', data=record))
+        nested = dict(imei=record['imei'])
+        check(dict(software_version=record['software_version'], data=nested))
+        check(dict(data=nested, software_version=record['software_version']))
+        check(dict(record, imei='000000000001234,abc'))
+        check(dict(record, imei='000000000001234\nsecret'))
+        check(dict(record, imei='000000000000000'))
+        check(dict(imei=record['imei'], software_version='RT410F21.FR.1311'))
+        check(dict(imei=record['imei'], software_version='R717F21.FR.1311\nsecret'))
+        check(record, status=302)
+        check(record, status=403)
+        check(b'{"imei":"000000000001234",' + json.dumps(record).encode()[1:])
+        check(json.dumps(record).encode()[:-1])
+        check(b'<html>Login</html>')
+        check(b' ' * 32768)
+        server.shutdown()
+
+
 def main():
+    t9_test()
     parser = argparse.ArgumentParser()
     parser.add_argument('--browser', action='store_true')
     args = parser.parse_args()
