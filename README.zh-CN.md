@@ -93,7 +93,7 @@ sh install.sh
 
 **从 v1.4.1 或更新版本升级**　在原 HTTP 或 HTTPS 管理页登录，点首页版本号旁的 **在线更新** 并确认。完成后等 20–30 秒，重新加载浏览器页面，用原密码登录并核对版本。更新会保留管理协议、节点和分流规则。
 
-如果旧版提示下载失败，请检查设备时间和网络。旧版缺少根证书时，可在已连接热点主 Wi-Fi 的 Mac 或 Linux 电脑上执行一次下列命令。安装器通过 SSH 更新热点，提示时输入热点的 root 密码。此后可继续在管理页更新。
+如果旧版提示下载失败，请检查设备时间和网络。旧版缺少根证书时，可在已连接热点主 Wi-Fi 的 Mac 或 Linux 电脑上，进入空目录执行一次下列命令。安装器通过 SSH 更新热点，提示时输入热点的 root 密码。此后可继续在管理页更新。
 
 ```sh
 curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh &&
@@ -271,7 +271,7 @@ sh package.sh
 
 无需 root 即可运行 `sh tests/unit.sh`、`sh tests/wizard.sh`、`sh tests/panel.sh`、`python3 tests/manager.py` 和 `python3 tests/hardware.py`。`python3 tests/browser.py` 通过 Playwright 和 Chrome 操作模拟热点页面。请仅在两台独立、可销毁的虚拟机中分别运行 `tests/network.sh` 和 `tests/xray-network.sh`。两者会改动网络和启动配置，Shadowsocks 测试还会更改 root 登录设置并验证 SSH 管理。
 
-发布时同步更新主程序、安装脚本和发行说明中的版本号。在通过测试的 main 提交上推送对应版本标签，或从 main 手动运行 Release。发布流程会检查该提交的推送测试是否通过。
+发布时同步更新主程序、安装脚本和发行说明中的版本号。在通过测试的 main 提交上推送对应版本标签，或从 main 手动运行 Release。也可在推送到 `main` 时一并变更 `RELEASE.md`，将最后一次提交的完整消息写成 `Release QforMiFi vX.Y.Z`（填入实际版本号）。发布流程会等待主线同一提交的推送测试通过。
 
 ## 许可
 

@@ -93,7 +93,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 
 **From v1.4.1 or later** · Sign in at your usual HTTP or HTTPS address. Choose **Update** beside the version on Home and confirm. After installation, wait 20–30 seconds, reload the browser page and sign in with the same password to check the version. Your Web protocol, nodes and routing rules are preserved.
 
-If an older updater cannot download the release, check the clock and network. For missing roots, run the following once on a Mac or Linux computer connected to the hotspot’s main Wi-Fi. Enter the hotspot’s root SSH password when prompted. Future updates can use the dashboard.
+If an older updater cannot download the release, check the clock and network. For missing roots, connect a Mac or Linux computer to the hotspot’s main Wi-Fi and run the following once in an empty directory. Enter the hotspot’s root SSH password when prompted. Future updates can use the dashboard.
 
 ```sh
 curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2/install.sh &&
@@ -271,7 +271,7 @@ With native GCC installed, run `sh tools/build-web.sh native` and `python3 tests
 
 Run `sh tests/unit.sh`, `sh tests/wizard.sh`, `sh tests/panel.sh`, `python3 tests/manager.py` and `python3 tests/hardware.py` without root. `python3 tests/browser.py` uses Playwright and Chrome with a simulated hotspot. Run `tests/network.sh` and `tests/xray-network.sh` only in separate disposable VMs. Both change networking and startup. The Shadowsocks suite also changes the root login and exercises the SSH manager.
 
-For a release, update the version in the service, installer and release notes together. Push a matching version tag at the tested main commit, or run Release from main. The workflow requires successful push tests.
+For a release, update the version in the service, installer and release notes together. Push a matching version tag at the tested main commit, or run Release from main. A push to `main` that changes `RELEASE.md` can also request publication by using exactly `Release QforMiFi vX.Y.Z` as the entire final commit message, with the actual version substituted. Release waits for successful push tests on the same main commit.
 
 ## License
 

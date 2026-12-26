@@ -1,5 +1,6 @@
 """Exercise a real HTTP update from the phone on the isolated hotspot network."""
 import http.client
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -12,6 +13,9 @@ url = (run / 'web.url').read_text().strip()
 client = https.Client(url, None)
 client.login(b'admin')
 call = client.request
+password = secrets.token_hex(12).encode()
+call('password', b'admin\n' + password)
+client.login(password)
 assert b'version=v1.4.1\n' in call('status')
 nodes, rules = call('nodes'), call('rules')
 job_id = call('update', expected=202).decode()
@@ -37,7 +41,7 @@ while time.monotonic() < deadline:
     time.sleep(0.5)
 else:
     raise AssertionError('Web manager did not resume on its old HTTP address')
-client.login(b'admin')
+client.login(password)
 status = call('status')
 assert b'model=t9\n' in status and b'running=1\n' in status
 assert f'version={sys.argv[2]}\n'.encode() in status
