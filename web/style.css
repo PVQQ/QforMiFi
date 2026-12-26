@@ -187,6 +187,8 @@ dialog #recommend { font-weight:600; color:var(--green) }
 #login { margin:6vh auto; max-width:410px; padding:26px }
 #login p,#tools p,#nodeTip { margin:8px 0 18px }
 #login button { margin-top:18px; width:100% }
+#login[aria-busy=true] button { cursor:wait; opacity:.85 }
+#login input:disabled { background:var(--wash); color:var(--muted) }
 #login svg { width:48px; height:48px; background:var(--pale); color:var(--green); padding:12px; border-radius:15px; margin-bottom:16px }
 nav,.scopes { display:flex; gap:4px; padding:4px; background:var(--line); border-radius:14px; margin:0 0 18px }
 nav { max-width:580px; margin-inline:auto }
@@ -195,10 +197,12 @@ nav button[aria-current=true],.scopes button[aria-pressed=true] { color:var(--gr
 .scopes { margin:18px 0 0 }
 #nodes,#stats section,#tools section { padding:var(--pad); min-width:0 }
 #nodes .bar,#stats .bar { justify-content:space-between }
-#stats { gap:16px }
+#stats { gap:16px; grid-template-columns:minmax(0,1fr) }
 #stats h2,#tools h2 { font-size:18px }
-.wide { grid-column:1/-1 }
-#radio,#live { color:var(--green); font-size:13px; font-weight:600 }
+#imeiHelp { margin-top:20px }
+#imeiHelp p { margin-bottom:6px }
+#imeiHelp .actions { margin-top:10px }
+#live { color:var(--green); font-size:13px; font-weight:600 }
 #speed { display:flex; gap:15px; margin-top:15px; font-weight:650; font-size:clamp(15px,2vw,21px); letter-spacing:-.03em }
 #speed span { display:block; color:var(--muted); font-size:12px; font-weight:500; letter-spacing:0 }
 #speed b { color:var(--green); margin-right:4px }

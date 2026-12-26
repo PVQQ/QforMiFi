@@ -60,6 +60,8 @@ const words = {
   startAsk: ['Start QforMiFi using the saved server and routing rules?', '使用已保存的节点和规则启动 QforMiFi？'],
   stopAsk: ['Connected devices will use the hotspot directly, without proxy routing.', '已连接的设备将直连上网，流量不再经过代理。'],
   restartAsk: ['Restart QforMiFi? Connections may be interrupted briefly.', '重启 QforMiFi 可能短暂中断连接。是否继续？'],
+  updated: ['Update installed. Wait 20–30 seconds, reload this page and sign in again.', '更新已安装。请等待 20–30 秒，重新加载本页并登录。'],
+  updateFailed: ['Update failed. Check the network, device clock, certificates and free space.', '更新失败，请检查网络、设备时间、证书和可用空间。'],
   updateAsk: ['Install the latest stable release and start QforMiFi? This may take several minutes and interrupt connections.', '安装最新稳定版并启动 QforMiFi？可能需要几分钟，期间连接可能中断。'],
   switchAsk: ['Replace the saved server and start QforMiFi. Both lists are kept. Switching clients may take several minutes.', '替换已保存的节点并启动 QforMiFi。两份名单保留。更换客户端可能需要几分钟。'],
   quickAsk: ['Start routing with this link without adding it to Servers. Both lists are kept. For failover, add and use a saved server.', '使用此链接启动服务，保留分流名单，不加入节点列表。要使用自动故障切换，请在“节点”中添加并启用。'],
@@ -91,6 +93,8 @@ const words = {
   unavailable: ['Could not read the configuration. Check the installation over SSH.', '无法读取配置，请通过 SSH 检查安装情况。'],
   wifi: ['Hotspot management', '热点管理'],
   home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
+  loginTimeout: ['Sign-in timed out. Check your Wi-Fi and try again.','登录超时，请检查热点连接后重试。'],
+  signing: ['Signing in…','正在登录…'],
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
   logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
   httpTip: ['HTTP is unencrypted. Sign in only on trusted Wi-Fi.', 'HTTP 明文传输，请仅在可信 Wi-Fi 登录。'],
@@ -112,10 +116,16 @@ const words = {
   tcpFailed: ['TCP connection failed. Check the mobile connection and server.','TCP 连接失败，请检查移动网络及节点。'],
   traffic: ['Data usage','流量统计'], down: ['Download','下载'], up: ['Upload','上传'],
   today: ['Today','今日'], month: ['This month','本月'],
-  network: ['Network & power','网络与电源'], battery: ['Battery','电量'], carrier: ['Carrier','运营商'],
-  charging: ['Charging','充电中'], signal: ['Signal','信号'], clients: ['Recent devices','近期设备'],
+  t9Title: ['IMEI and firmware','IMEI 与固件版本'],
+  readT9: ['Read from T9','读取本机信息'],
+  noT9: ['Could not read from T9. Check the factory About page.','读取失败，请到原厂 About 页面查看。'],
+  t9Path: ['Factory dashboard → About → Account → IMEI','原厂管理页 → About → Account → IMEI'],
+  plainT9: ['HTTP sends the number unencrypted. Use trusted Wi-Fi.','HTTP 明文传输号码，请仅在可信 Wi-Fi 下查看。'],
+  showImei: ['Show full IMEI','显示完整 IMEI'],
+  software: ['Software','软件版本'], firmware: ['Firmware','固件版本'], web: ['Web app','网页版本'],
+  clients: ['Recent devices','近期设备'],
   estimate: ['Estimates include the hotspot’s own traffic.','流量包含热点自身用量，仅供参考。'],
-  temperature: ['Temperature','温度'], none: ['No records','暂无记录'],
+  none: ['No records','暂无记录'],
   nodeTip: ['Save up to 12 servers. Test measures TCP latency only.','最多保存 12 个节点。测试仅测量 TCP 延迟。'],
   unlisted: ['No saved server matches the current settings. Choose Use to apply a saved link.','当前配置未匹配任何已保存节点，点“启用”应用已保存的链接。'],
   add: ['Add server','添加节点'], name: ['Server name','节点名称'], edit: ['Edit','编辑'],
@@ -150,6 +160,7 @@ const fields = ['default', 'ipv6', 'direct', 'proxy']
 let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
 let info, rules, lastRead, action, message, failure, token, selected
+let signing, sample
 let dirty = false, busy = false, reveal = false, writing = false
 let signed = !hot, tab = 'home', mode = 'custom'
 let stats, nodes, checks, log, lastStats, polling, latency = {}
@@ -166,7 +177,7 @@ function readToken() {
 }
 
 async function request(name, body = {}) {
-  if (hot) return hot.request(name, body)
+  if (hot) return hot.request(name, body, signing?.signal)
   if (!token) throw 'auth'
   const res = await fetch('/api/' + name, {
     method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -324,8 +335,7 @@ function data(n) {
 }
 function showStats() {
   const s = stats || {}
-  for (const id of ['usage','speed','cell','clients']) $(id).replaceChildren()
-  const unit = (n,u) => Number.isFinite(n) ? n + u : ''
+  for (const id of ['usage','speed','clients']) $(id).replaceChildren()
   set('live', lastStats?.toLocaleTimeString(zh?'zh-CN':'en-GB'))
   for (const [k,n,g] of [['down',s.rxRate,'↓'],['up',s.txRate,'↑']]) {
     const row = el($('speed'),'div','')
@@ -336,13 +346,8 @@ function showStats() {
   for (const k of ['today','month']) pair($('usage'), t(k), data(s[k]))
   const detail = s.reason6 || info?.reason6
   if (info?.running && info.ipv6 === 'auto') pair($('usage'),'IPv6',zh && reason[detail] || detail)
-  set('radio',s.radio)
-  pair($('cell'),t('carrier'),s.carrier)
-  pair($('cell'),t('signal'),unit(s.signal,' dBm'))
-  pair($('cell'),t('battery'),[unit(s.battery,'%'), s.charging && t('charging')].filter(Boolean).join(' · '))
-  pair($('cell'),t('temperature'),unit(s.temperature,' °C'))
   const clients = s.clients || []
-  document.querySelector('summary').textContent = t('clients') + (s.clients ? ' · '+clients.length : '')
+  $('recent').textContent = t('clients') + (s.clients ? ' · '+clients.length : '')
   if (!clients.length) el($('clients'),'dt',t('none'))
   for (const c of clients) pair($('clients'),c.ip,[c.name,c.mac].filter(Boolean).join(' · '))
 }
@@ -365,7 +370,39 @@ function showNodes() {
   $('unlisted').hidden = !nodes || nodes.nodes.some(n => n.active)
   $('failover').setAttribute('aria-pressed',!!nodes?.auto)
 }
+let about, hideTimer, generation=0
+function forgetT9() {
+  generation++
+  clearTimeout(hideTimer)
+  about = null
+  $('about').replaceChildren()
+  $('about').hidden = $('full').hidden = $('t9Tip').hidden = true
+}
+function maskT9() {
+  if (!about?.imei) return
+  clearTimeout(hideTimer)
+  about.last4=about.imei.slice(-4)
+  delete about.imei
+  showT9()
+}
+function showT9() {
+  const panel=$('imeiHelp'), box=$('about'), full=$('full')
+  panel.hidden = !signed || tab!=='tools' || info?.model!=='t9'
+  if (panel.hidden) {
+    panel.open=false
+    return forgetT9()
+  }
+  $('plainT9').hidden = location.protocol!=='http:'
+  $('t9Tip').hidden = !about?.failed
+  box.replaceChildren()
+  box.hidden = full.hidden = !about || !!about.failed
+  if (box.hidden) return
+  pair(box,'IMEI',about.imei || '•••• ' + about.last4)
+  for (const k of ['software','firmware','web']) if (about[k]) pair(box,t(k),about[k])
+  full.textContent=t(about.imei?'mask':'showImei')
+}
 function showTools() {
+  showT9()
   const box = $('checks')
   box.hidden = !checks
   box.replaceChildren()
@@ -389,7 +426,10 @@ function render() {
   if (hot && location.protocol==='http:') document.querySelector('[data-t="loginTip"]').textContent += ' ' + t('httpTip')
   $('logout').hidden = !hot || !signed
   $('login').hidden = signed || !hot
-  $('login').querySelector('button').disabled = busy
+  const login = $('login'), submit = login.querySelector('button')
+  login.setAttribute('aria-busy', !!signing)
+  $('password').disabled = submit.disabled = busy
+  submit.textContent = t(signing ? 'signing' : 'login')
   $('refresh').hidden = !signed
   $('desktopTip').hidden = !!hot
   $('stats').hidden = !hot
@@ -401,12 +441,14 @@ function render() {
   }
   $('notice').hidden = !message && !failure && !(dirty && tab!=='routes' && hot)
   $('notice').className = failure ? 'error' : busy ? 'pending' : ''
-  $('notice').textContent = [message,failure].filter(Boolean).map(t).join(' ') || t('lock')
+  $('notice').textContent = [signing ? 'signing' : message,failure].filter(Boolean).map(t).join(' ') || t('lock')
   showStatus()
   if (hot) { showStats(); showNodes(); showTools() }
   editor()
 }
 function wipe() {
+  sample?.abort()
+  sample = polling = null
   signed = dirty = false
   tab = 'home'
   info = nodes = stats = rules = checks = log = lastRead = lastStats = null
@@ -427,11 +469,12 @@ function error(err,name) {
   if (code==='invalid' && name==='put') return 'invalidServer'
   if (code==='invalid' && name==='restore') return 'invalidBackup'
   if (code==='conflict' && ['ping','put','use','remove'].includes(name)) return 'changed'
+  if (code==='failed' && name==='update') return 'updateFailed'
   if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
 }
-async function readings() {
-  const session = info, result = await request('stats')
+async function readings(signal=signing?.signal) {
+  const session = info, result = await hot.request('stats',{},signal)
   if (!signed || info!==session) return
   stats = result
   lastStats = new Date()
@@ -439,7 +482,10 @@ async function readings() {
 async function run(name, payload) {
   if (busy) return
   busy = true
-  writing = !['refresh','discard','login','logs','diagnose','ping'].includes(name)
+  const t9 = name==='t9info' || name==='t9imei'
+  forgetT9()
+  const readID=generation
+  writing = !t9 && !['refresh','discard','login','logs','diagnose','ping'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
   reveal = false
@@ -447,12 +493,25 @@ async function run(name, payload) {
   if (name==='logs' || tab!=='tools' || name==='restore') log = null
   if (name==='refresh') latency = {}
   if (name==='logout') wipe()
+  let timer
+  if (name==='login') {
+    signing = new AbortController()
+    timer = setTimeout(() => signing.abort(),30000)
+  }
   render()
   try {
-    if (polling && name!=='logout') await polling
+    if (polling) await polling
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
+      if (t9) {
+        if (generation===readID && $('imeiHelp').open && !document.hidden) {
+          about=result
+          if (result.imei) hideTimer=setTimeout(maskT9,20000)
+        }
+        return
+      }
+      if (hot && name==='update') { message='updated'; return }
       if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
       if (name === 'backup') {
@@ -492,7 +551,11 @@ async function run(name, payload) {
     if (!writing) message = failure ? 'lastFailed' : name === 'discard' ? 'reloaded' : null
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
-    failure = error(err,name)
+    if (t9 && (err==='unavailable' || err==='failed')) {
+      if (generation===readID) about={failed:true}
+      return
+    }
+    failure = signing?.signal.aborted ? (signed?'timeout':'loginTimeout') : error(err,name)
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
       return wipe()
@@ -509,8 +572,14 @@ async function run(name, payload) {
       }
     }
   } finally {
+    if (name==='login') {
+      clearTimeout(timer)
+      signing = null
+      $('password').value = ''
+    }
     busy = writing = false
     render()
+    if (name==='login' && !signed) $('password').focus()
   }
 }
 
@@ -519,12 +588,13 @@ async function run(name, payload) {
 if (hot) setInterval(() => {
   if (document.hidden || tab!=='home' || busy || polling || !info ||
       $('confirm').open || Date.now() - lastRead > 60000) return
-  polling = readings().then(showStats).catch(err => {
-    if (!signed) return
+  const current = sample = new AbortController()
+  polling = readings(current.signal).then(showStats).catch(err => {
+    if (!signed || current!==sample) return
     stats = lastStats = null
     if (err==='auth') { wipe(); render() }
     else showStats()
-  }).finally(() => { polling=null })
+  }).finally(() => { if (current===sample) sample=polling=null })
 },5000)
 
 function clearSecret() {
@@ -586,16 +656,18 @@ function submit() {
   }
 }
 for (const b of $all('[data-action]')) b.onclick = () =>
-  ['diagnose','logs'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
+  ['diagnose','logs','t9info'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
 for (const b of $all('[data-mode]')) b.onclick = () => { mode=b.dataset.mode; $('edit').oninput() }
 for (const b of $all('[data-tab]')) b.onclick = () => {
   tab=b.dataset.tab
   run('refresh')
 }
+$('full').onclick = () => about?.imei ? maskT9() : run('t9imei')
+$('imeiHelp').ontoggle = () => { if (!$('imeiHelp').open) forgetT9() }
+document.addEventListener('visibilitychange',() => { if (document.hidden) forgetT9() })
 $('login').onsubmit = e => {
   e.preventDefault()
-  run('login',{password:value('password')})
-  $('password').value = ''
+  if (!busy) run('login',{password:value('password')})
 }
 $('logout').onclick = () => dirty ? ask('logout') : run('logout')
 $('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')

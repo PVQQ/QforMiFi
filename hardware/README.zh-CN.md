@@ -2,11 +2,9 @@
 
 [English](README.md) · [安装手册](../README.zh-CN.md) · [查看设备版本](../docs/hotspots.zh-CN.md) · [数据文件](devices.json)
 
-**v1.4.1 初始数据库有 0 条真机记录。** 六款机型的模拟测试覆盖 Shadowsocks（`ss`）、精简版 Xray 的 VLESS + REALITY + Vision（`xray`）和 IPv6 自动模式。每份实测报告对应一个机型、固件、应用版本和客户端。统计包含安装失败的记录，不能据此推算成功率或确认其他固件兼容。
+**v1.4.2 初始数据库有 0 条真机记录。** 六款机型的模拟测试覆盖 Shadowsocks（`ss`）、精简版 Xray 的 VLESS + REALITY + Vision（`xray`）和 IPv6 自动模式。每份实测报告对应一个机型、固件、应用版本和客户端。统计包含安装失败的记录，不能据此推算成功率或确认其他固件兼容。
 
-**手机验证**　先核对证书，用手机连主 Wi-Fi 登录。在停止代理、LTE 断开和热点重启后三种情况下分别尝试重新打开管理页。手动启动模式请先运行 `web on`。检查不可用的读数是否明确标注。不要提交地址、设备列表、密码、指纹或备份。下方记录工具只统计其列出的项目。
-
-**固件读数**　电池信息取自 `/sys/class/power_supply`。管理页从蜂窝默认接口的 `device` 目录读取 `signal_dbm`、`operator_name`、`network_type`。若固件通过其他接口提供读数，可由受信任的本机适配程序在 `/run/qformifi/radio` 写入这三个同名字段，每行一个 `键=值`，仅 root 可写。文件取前 512 字节，缺少读数时应删除对应字段。不要写入 IMEI、IMSI 或 SIM 信息。
+**手机验证**　先核对证书，用手机连主 Wi-Fi 登录。在停止代理、LTE 断开和热点重启后三种情况下分别尝试重新打开管理页。手动启动模式请先运行 `web on`。检查流量与近期设备的显示。不要提交 IMEI、地址、设备列表、密码、指纹或备份。下方记录工具只统计其列出的项目。
 
 在电脑上的项目根目录或解压后的发行包目录运行以下命令。需要 Python 3.8 或更高版本，无须第三方模块。工具不会上传数据。
 
@@ -53,7 +51,7 @@ ssh my-hotspot 'sh -s' < tools/hotspot-check.sh > layout.txt
 printf '请输入公开的固件版本号 '
 read -r firmware
 python3 tools/hardware.py record --physical --model t9 --firmware "$firmware" \
-  --version v1.4.1 --engine ss --layout layout.txt --pass install tcp > report.json &&
+  --version v1.4.2 --engine ss --layout layout.txt --pass install tcp > report.json &&
 python3 tools/hardware.py check report.json
 ```
 

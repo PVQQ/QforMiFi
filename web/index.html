@@ -141,11 +141,7 @@ QforMiFi
 <p data-t="estimate"></p>
 </section>
 <section>
-<div class="bar"><h2 data-t="network"></h2><b id="radio"></b></div>
-<dl id="cell"></dl>
-</section>
-<section class="wide">
-<details><summary data-t="clients"></summary><dl id="clients"></dl></details>
+<details><summary id="recent" data-t="clients"></summary><dl id="clients"></dl></details>
 </section>
 </div>
 <p id="desktopTip" data-t="desktopTip" hidden></p>
@@ -169,6 +165,17 @@ QforMiFi
 <dl id="checks" hidden></dl>
 <pre id="log" hidden></pre>
 <button id="export" class="text" data-t="export" hidden></button>
+<details id="imeiHelp" hidden>
+<summary data-t="t9Title"></summary>
+<p data-t="t9Path"></p>
+<p id="plainT9" data-t="plainT9" hidden></p>
+<div class="actions">
+<button data-action="t9info" data-t="readT9"></button>
+<button id="full" class="text" hidden></button>
+</div>
+<dl id="about" aria-live="polite" hidden></dl>
+<p id="t9Tip" role="status" data-t="noT9" hidden></p>
+</details>
 </section>
 <section>
 <h2 data-t="security"></h2>

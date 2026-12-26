@@ -6,16 +6,14 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT
 fs=$tmp/fs base=$tmp/base run=$tmp/run
 export MIFI_BASE=$base MIFI_RUN=$run MIFI_FS=$fs
-bat=$fs/sys/class/power_supply/battery
 net=$fs/proc/net
-modem=$fs/sys/class/net/rmnet_data0/device
-mkdir -p "$base" "$run" "$bat" "$net" "$modem" "$fs/tmp" "$fs/bin" "$fs/run"
+mkdir -p "$base" "$run" "$net" "$fs/tmp" "$fs/bin" "$fs/run"
 
 SH=${SH:-sh}
 # shellcheck disable=SC2086
 insights() { $SH qformifi/insights.sh "$@"; }
 expect() { if ! printf '%s\n' "$1" | grep -Fxq "$2"; then echo "Expected $2 in:"; echo "$1"; exit 1; fi; }
-private() { if printf '%s\n' "$1" | grep -Eiq 'private|sensitive|[a-z]+://'; then echo "unexpected private data"; exit 1; fi; }
+private() { if printf '%s\n' "$1" | grep -Eiq 'private|sensitive|[a-z]+://|^(signal|carrier|radio|battery|temperature|charging|imei)='; then echo "unexpected private data"; exit 1; fi; }
 reading() {
     echo "$1.25 0.00" >"$fs/proc/uptime"
     {
@@ -32,7 +30,8 @@ echo 20261230 >"$fs/run/date"
 for model in t9 t10 a10 linkzone2 tmohs1 turbo2; do
     echo "$model" >"$base/model"
     initial=$(insights stats)
-    for key in rxRate txRate today month signal carrier radio battery temperature charging reason6; do expect "$initial" "$key=unknown"; done
+    [ "$(printf '%s\n' "$initial" | wc -l)" -eq 5 ]
+    for key in rxRate txRate today month reason6; do expect "$initial" "$key=unknown"; done
 done
 cat >"$net/route" <<'EOF2'
 Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
@@ -94,10 +93,6 @@ expect "$(insights stats)" month=4294968596
 echo 19700101 >"$fs/run/date"
 expect "$(insights stats)" month=unknown
 echo 20270101 >"$fs/run/date"
-echo Battery >"$bat/type"; echo 1 >"$bat/present"
-echo 0 >"$bat/capacity"; echo Charging >"$bat/status"; echo 315 >"$bat/temp"
-echo -101 >"$modem/signal_dbm"; echo 'AT&T' >"$modem/operator_name"
-echo LTE >"$modem/network_type"
 echo 'block carrier probe failed' >"$run/ipv6.state"
 cat >"$net/arp" <<'EOF2'
 192.168.0.10 0x1 0x2 11:22:33:44:55:66 * bridge0
@@ -112,23 +107,14 @@ cat >"$fs/tmp/dhcp.leases" <<'EOF2'
 123 cd:22:33:44:55:66 192.168.0.14 <private> *
 EOF2
 sample=$(insights stats)
-for item in signal=-101 'carrier=AT&T' radio=LTE battery=0 temperature=31.5 charging=1 'reason6=carrier probe failed'; do expect "$sample" "$item"; done
+expect "$sample" 'reason6=carrier probe failed'
 expect "$sample" "$(printf 'client=192.168.0.10\t11:22:33:44:55:66\tphone')"
 expect "$sample" "$(printf 'client=192.168.0.11\taa:22:33:44:55:66\tunknown')"
 [ "$(echo "$sample" | grep -c '^client=')" = 3 ]
 private "$sample"
-echo 'signal_dbm=-85
-operator_name=T-Mobile
-network_type=LTE+
-private=secret' >"$run/radio"
-echo -15 >"$bat/temp"
 echo 'block IPv6 policy routing or TPROXY unavailable' >"$run/ipv6.state"
 sample=$(insights stats)
-expect "$sample" temperature=-1.5
 expect "$sample" 'reason6=IPv6 policy routing or TPROXY unavailable'
-echo 0 >"$bat/present"
-sample=$(insights stats)
-for item in signal=-85 carrier=T-Mobile radio=LTE+ battery=unknown charging=unknown temperature=unknown; do expect "$sample" "$item"; done
 private "$sample"
 cat >"$fs/bin/nslookup" <<'EOF2'
 #!/bin/sh

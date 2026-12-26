@@ -69,7 +69,7 @@ case "$1" in
     *) exit 11 ;;
 esac
 ''')
-    stub('curl', 'cat "$TEST_DIR/${2##*/}"\n')
+    stub('curl', 'for url do :; done\ncat "$TEST_DIR/${url##*/}"\n')
     env = dict(PATH=folder + ':' + os.environ['PATH'], TMPDIR=folder, TEST_DIR=folder,
                TEST_BOARD='R717', TEST_SYSV='no', LANG='C', MIFI_HOST='192.0.2.1')
     def run(answers=(), options=('--wizard',), success=True, stdin=None, expect=None, **overrides):

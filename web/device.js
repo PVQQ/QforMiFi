@@ -71,9 +71,8 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
         client:f.client==='1',firewall:f.firewall==='1'}
     }
     if (name==='stats' || name==='diagnose') {
-      for (const k of ['rxRate','txRate','today','month','battery','temperature','signal']) f[k]=number(k)
-      for (const k of ['carrier','radio','reason6']) if (!f[k] || f[k]==='unknown') f[k]=null
-      f.charging = f.charging==='1'?true:f.charging==='0'?false:null
+      for (const k of ['rxRate','txRate','today','month']) f[k]=number(k)
+      if (!f.reason6 || f.reason6==='unknown') f.reason6=null
       f.clients = text.split('\n').filter(l=>l.startsWith('client=')).map(l => {
         const [ip,mac,name]=l.slice(7).split('\t')
         return {ip,mac,name:name==='unknown'?'':name}
@@ -81,18 +80,18 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
     }
     return f
   }
-  async function request(name,b={}) {
+  async function request(name,b={},signal) {
     if (!key && name!=='login') throw 'auth'
     const payload=body(name,b)
     const session=key
     if (name==='logout') remember('')
-    const res=await fetch('/ctl/'+name,{method:'POST',credentials:'omit',redirect:'error',
+    const res=await fetch('/ctl/'+name,{signal,method:'POST',credentials:'omit',redirect:'error',
       cache:'no-store',mode:'same-origin',referrerPolicy:'same-origin',
       headers:{'Content-Type':'application/octet-stream','X-QforMiFi-Token':session || 'login'},
       body:typeof payload==='string'?encoder.encode(payload):payload})
     if (!res.ok) {
       const code=await res.text()
-      if (code==='auth') remember('')
+      if (code==='auth' && session===key && !signal?.aborted) remember('')
       throw code
     }
     if (res.status===202) {

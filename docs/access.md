@@ -4,7 +4,7 @@
 
 [T9](#t9) · [T10](#t10) · [A10](#a10) · [LINKZONE 2](#linkzone2) · [TMOHS1](#tmohs1) · [Turbo Hotspot 2](#turbo2)
 
-**QforMiFi has its own password**. New v1.4.1 installations use `admin`. Upgrades keep your existing password. The factory credentials below apply to the built-in dashboard. See [phone access and password reset](../README.md#manage-from-your-phone).
+**QforMiFi has its own password**. New v1.4.2 installations use `admin`. Upgrades keep your existing password. The factory credentials below apply to the built-in dashboard. See [phone access and password reset](../README.md#manage-from-your-phone).
 
 **Check which screen is asking for a password.** Join the hotspot’s main Wi-Fi network, then type its local web address into your browser. The first sign-in instructions below apply to devices you manage that still have their factory settings. If you changed the password, use the current one. For a hotspot issued by a school, library or employer, check with the administrator first.
 
@@ -19,6 +19,15 @@
 **To read the version, leave the update button alone.** Checking for updates can start installation on some devices. Keep power connected during an update. The QforMiFi `update` command changes only the application.
 
 **Back up your settings before a factory reset.** A reset clears custom settings and may change the web address, Wi-Fi, APN and startup configuration. You can check the version or change the SIM without resetting the hotspot. For each reset below, leave the battery installed and the hotspot powered on. Reconnect using the factory Wi-Fi details after it restarts. If the reset button is disabled, contact the administrator.
+
+<a id="imei"></a>
+## Check the Franklin T9 IMEI
+
+In **Tools → IMEI and firmware**, select **Read from T9**. The hotspot requests its factory About page only when you ask. It returns the last four digits and the available R717 software, firmware and Web app versions. You can also check **About → Account → IMEI** on the factory dashboard.
+
+Select **Show full IMEI** over HTTP or HTTPS. The number is masked again after 20 seconds or when you select **Hide**. Closing the panel, leaving the page or signing out clears the result. HTTP sends the IMEI in clear text. Use trusted Wi-Fi or switch to HTTPS. Keep screenshots private.
+
+This read-only panel is exclusive to the T9. It has been tested with simulated firmware responses. If the firmware requires a separate sign-in or returns a different format, check the factory dashboard. QforMiFi does not collect the factory password or include the IMEI in logs, backups or browser storage.
 
 <a id="t9"></a>
 
