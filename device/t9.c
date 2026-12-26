@@ -10,7 +10,7 @@
 
 typedef struct {
     char *result, *model, *imei, *software, *firmware, *web;
-    bool data;
+    bool data, flat;
     char digits[16];
 } About;
 
@@ -68,6 +68,7 @@ static bool object(char **p, About *a, enum Scope scope, int depth) {
                 if (!strcmp(key,"software_version")) slot=&a->software;
                 if (!strcmp(key,"firmware_version")) slot=&a->firmware;
                 if (!strcmp(key,"web_app_version")) slot=&a->web;
+                if (scope==ROOT && slot && slot!=&a->result) a->flat=true;
             }
         }
         if (data) {
@@ -114,7 +115,7 @@ static int report(char *body, bool full) {
     spaces(&body);
     if (*body!='{' || !object(&body,&a,ROOT,0)) return 7;
     spaces(&body);
-    if (*body || (a.result && strcmp(a.result,"S_OK")) ||
+    if (*body || (a.data && a.flat) || (a.result && strcmp(a.result,"S_OK")) ||
         (a.model && strcmp(a.model,"Franklin R717") && strcmp(a.model,"R717") &&
          strcmp(a.model,"Franklin T9") && strcmp(a.model,"T9")) ||
         (!version(a.software) && !version(a.firmware) && !version(a.web))) return 7;
@@ -129,6 +130,13 @@ static int report(char *body, bool full) {
 }
 
 static int fetch_about(struct in_addr ip, unsigned short port, bool full) {
+    alarm(3);
+    FILE *f=fopen("model","r");
+    if (!f) return 7;
+    char model[8]={0};
+    size_t n=fread(model,1,sizeof model,f);
+    fclose(f);
+    if (!((n==2 && !memcmp(model,"t9",2)) || (n==3 && !memcmp(model,"t9\n",3)))) return 7;
     // SO_BINDTODEVICE keeps this on the host even if the LAN address changes.
     struct sockaddr_in dst={.sin_family=AF_INET,.sin_port=htons(port),.sin_addr=ip};
     int fd=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);
@@ -143,7 +151,7 @@ static int fetch_about(struct in_addr ip, unsigned short port, bool full) {
         return 7;
     }
     char response[32768];
-    size_t n=0;
+    n=0;
     while (n<sizeof response-1) {
         ssize_t got=read(fd,response+n,sizeof response-1-n);
         if (got<0) { close(fd); return 7; }
@@ -170,12 +178,5 @@ static int fetch_about(struct in_addr ip, unsigned short port, bool full) {
 
 // Called only in a short-lived child of the authenticated manager.
 int t9_about(struct in_addr ip, bool full) {
-    alarm(3);
-    FILE *f=fopen("model","r");
-    if (!f) return 7;
-    char model[8]={0};
-    size_t n=fread(model,1,sizeof model,f);
-    fclose(f);
-    if (!((n==2 && !memcmp(model,"t9",2)) || (n==3 && !memcmp(model,"t9\n",3)))) return 7;
     return fetch_about(ip,80,full);
 }

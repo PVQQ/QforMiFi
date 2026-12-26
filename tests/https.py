@@ -138,6 +138,8 @@ def exercise(client, run, password, snapshot):
     # Missing model, arbitrary arguments and unknown actions must all fail closed.
     assert call('t9info', expected=502) == b'unavailable'
     assert call('t9imei', expected=502) == b'unavailable'
+    # The HTTPS-only guard runs before payload validation even without a model.
+    call('t9imei', b'anything\n', 400 if client.context else 502)
     call('t9info', b'anything\n', 400)
     call('t9set', expected=400)
     call('auto', b'1\n')
@@ -265,26 +267,27 @@ def t9_test():
     harness = r"""
 #include "t9.c"
 int main(int argc, char **argv) {
-    alarm(3);
-    struct in_addr ip={.s_addr=htonl(INADDR_LOOPBACK)};
+    struct in_addr ip;
+    if (inet_pton(AF_INET,"127.0.0.2",&ip)!=1) return 1;
     if (argc==1) return t9_about(ip,false);
     return fetch_about(ip,atoi(argv[1]),argc>2);
 }
 """
-    with tempfile.TemporaryDirectory() as tmp, HTTPServer((HOST, 0), About) as server:
+    with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.2', 0), About) as server:
         reader = Path(tmp) / 'reader'
         subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I',
                         BINARY.parents[1] / 'device', '-x', 'c', '-', '-o', reader],
                        input=harness.encode(), check=True)
         (Path(tmp) / 'model').write_text('t10\n')
         assert subprocess.run([reader], cwd=tmp, timeout=5).returncode == 7
+        (Path(tmp) / 'model').write_text('t9\n')
         Thread(target=server.serve_forever, daemon=True).start()
 
         def check(data, want=b'', full=False, status=200):
             server.status = status
             server.reply = data if isinstance(data, bytes) else json.dumps(data).encode()
             run = subprocess.run([reader, str(server.server_port)] + (['full'] if full else []),
-                                 capture_output=True, timeout=5)
+                                 cwd=tmp, capture_output=True, timeout=5)
             assert run.returncode == (0 if want else 7), run.returncode
             assert run.stdout == want and not run.stderr
 
@@ -298,6 +301,9 @@ int main(int argc, char **argv) {
         check(dict(record, imei=100000000001234), b'last4=1234\n' + versions)
         check(dict(record, model='RT410'))
         check(dict(result='LOGIN_REQUIRED', data=record))
+        nested = dict(imei=record['imei'])
+        check(dict(software_version=record['software_version'], data=nested))
+        check(dict(data=nested, software_version=record['software_version']))
         check(dict(record, imei='000000000001234,abc'))
         check(dict(record, imei='000000000001234\nsecret'))
         check(dict(record, imei='000000000000000'))
