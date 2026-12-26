@@ -12,6 +12,7 @@ mkdir -p "$out"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
     --transform "s|^|QforT9-$version/|" -cf build/QforT9.tar \
     install.sh LICENSE README.md README.zh-CN.md RELEASE.md \
+    docs/hotspots.md docs/hotspots.zh-CN.md tools/hotspot-check.sh \
     qfort9/LICENSE.domain-list-community qfort9/LICENSE.shadowsocks-rust \
     qfort9/README.txt qfort9/direct.txt qfort9/proxy.txt qfort9/qfort9 \
     qfort9/settings.conf qfort9/sslocal.gz

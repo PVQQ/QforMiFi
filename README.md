@@ -4,6 +4,8 @@
 
 QforT9 routes traffic from devices on a rooted Franklin T9 (R717) hotspot. By default, Spotify uses your Shadowsocks server. Other IPv4 traffic goes direct and IPv6 forwarding is blocked. The T9 itself keeps its normal connection.
 
+[First login, passwords and firmware recovery](docs/hotspots.md) · [Other LTE hotspots](docs/hotspots.md#lte)
+
 ## Before you install
 
 - Connect to the hotspot and confirm that you have root SSH access. The default address is `192.168.0.1`. QforT9 does not root the device.

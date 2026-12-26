@@ -19,6 +19,10 @@ jobs:
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
         run: shellcheck -e SC2016 install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
+      - name: Check the read-only hotspot report
+        run: |
+          shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
+          for sh in 'busybox sh' dash bash; do $sh tests/hotspot-check.sh; done
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
@@ -31,6 +35,9 @@ jobs:
           sh package.sh
           tar -xzf build/release/QforT9.tar.gz -C build
           cmp install.sh build/QforT9-*/install.sh
+          for path in docs/hotspots*.md tools/hotspot-check.sh; do
+            cmp "$path" build/QforT9-*/"$path"
+          done
           gzip -dc qfort9/sslocal.gz > build/original
           sh build.sh
           cmp build/original build/sslocal

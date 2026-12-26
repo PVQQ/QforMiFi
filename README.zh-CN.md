@@ -4,6 +4,8 @@
 
 QforT9 为已取得 root 权限的 Franklin T9（R717）热点提供分流。默认仅 Spotify 通过 Shadowsocks 服务器，其他 IPv4 流量直连，阻止 IPv6 转发。热点自身的流量保持原样。
 
+[首次登录、默认密码与固件回退](docs/hotspots.zh-CN.md) · [其他 LTE 热点与兼容性检查](docs/hotspots.zh-CN.md#lte)
+
 ## 安装前准备
 
 - 连接热点，确认可通过 SSH 以 root 身份登录。默认地址为 `192.168.0.1`。QforT9 不提供获取 root 权限的功能。
