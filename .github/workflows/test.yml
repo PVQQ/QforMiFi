@@ -3,13 +3,86 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Test DNS and routing, build Xray from pinned sources
+        run: |
+          gofmt -d xray
+          sh tools/build-xray.sh
+          build/xray-amd64 --version
+          file build/xray-arm
+          wc -c qfort9/xray.gz qfort9/LICENSES.xray.gz
+      - name: Package both clients and verify the legacy archive
+        run: |
+          sh package.sh
+          (cd build/release && sha256sum install.sh QforMiFi.tar.gz QforT9.tar.gz SHA256SUMS)
+          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
+          tar -xzf build/release/QforMiFi.tar.gz -C build
+          for path in install.sh docs/*.md tools/* xray/*.go qfort9/*; do
+            cmp "$path" build/QforMiFi-*/"$path"
+          done
+          # The storage budget includes the client, installer, licenses and lists.
+          mkdir build/profile
+          cp -a qfort9/. build/profile/
+          cp install.sh build/profile/update.sh
+          rm build/profile/sslocal.gz build/profile/LICENSE.shadowsocks-rust
+          du -sk build/profile
+          test "$(du -sk build/profile | cut -f1)" -lt 7100
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-release
+          path: build/release/
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: network-clients
+          path: |
+            qfort9/xray.gz
+            qfort9/LICENSE.Xray
+            qfort9/LICENSES.xray.gz
+            build/xray-amd64
+          compression-level: 0
+          if-no-files-found: error
+  xray:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: network-clients
+      - name: REALITY and Vision on a fresh runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y busybox dnsmasq-base python3-dnslib qemu-user openssl unzip
+          sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
+          sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+          sudo modprobe -a br_netfilter xt_TPROXY
+          sudo THROWAWAY=yes bash tests/xray-network.sh
+  shadowsocks:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: network-clients
       - name: Install tools
         run: |
           sudo apt-get update
@@ -18,7 +91,7 @@ jobs:
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
-        run: shellcheck -e SC2016 tools/build-probe6.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
+        run: shellcheck -e SC2016 tools/build-probe6.sh tools/build-xray.sh install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 qfort9/qformifi qfort9/device.sh tests/device.sh && shellcheck -S warning -e SC2034,SC2154 tests/network.sh tests/xray-network.sh
       - name: Check the read-only hotspot report
         run: |
           shellcheck -S warning tools/hotspot-check.sh tests/hotspot-check.sh
@@ -34,20 +107,12 @@ jobs:
           cmp build/probe6.gz qfort9/probe6.gz
           cmp build/probe-build/LICENSE.musl qfort9/LICENSE.musl
           qemu-arm -cpu cortex-a7 build/probe6 --self-test
-      - name: Network
-        run: sudo THROWAWAY=yes ARM_SMOKE=yes tests/network.sh
-      - name: Check package and bundled ARM executable
+      - name: Check the bundled Shadowsocks executable
         run: |
-          sh package.sh
-          cmp build/release/QforT9.tar.gz build/release/QforMiFi.tar.gz
-          tar -xzf build/release/QforMiFi.tar.gz -C build
-          cmp install.sh build/QforMiFi-*/install.sh
-          for path in docs/*.md tools/*.sh tools/probe6.c qfort9/probe6.gz qfort9/LICENSE.musl qfort9/qformifi qfort9/device.sh; do
-            cmp "$path" build/QforMiFi-*/"$path"
-          done
           gzip -dc qfort9/sslocal.gz > build/original
           sh build.sh
           cmp build/original build/sslocal
           file build/sslocal
-          du -sb qfort9
           wc -c build/sslocal
+      - name: Shadowsocks and legacy migration on a fresh runner
+        run: sudo THROWAWAY=yes ARM_SMOKE=yes tests/network.sh

@@ -98,7 +98,7 @@ fi
 
 # ---------- the main script ----------
 
-mkdir $base; cp "$pack"/qfort9/* $base/
+mkdir $base; cp "$pack"/qfort9/* $base/; rm -f "$base"/xray.gz "$base"/LICENSE.Xray "$base"/LICENSES.xray.gz
 sleep 1
 is 'direct before we start' "$(dev tcp 203.0.113.81)" $t9
 is 'needs a server' "$(q start 2>&1 | grep -c 'fill in SERVER')" 1

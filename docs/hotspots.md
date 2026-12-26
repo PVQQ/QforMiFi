@@ -4,7 +4,7 @@
 
 ## Choose a device
 
-**All six QforMiFi v1.1.1 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10.
+**All six QforMiFi v1.2.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10.
 
 | Hotspot | Model | Original carrier | `MIFI_MODEL` |
 |---|---|---|---|
@@ -27,21 +27,21 @@ ssh my-hotspot 'sh -s' < tools/hotspot-check.sh
 
 The script runs without root and reports architecture, storage, RAM, startup directory, missing tools and whether `bridge0`, `br0`, `br-lan`, `wlan0` and `ap0` exist. It reads no passwords, changes no rules and uploads nothing. Unavailable figures show as `unknown`. Even with `missing_tools=none`, the kernel may lack features.
 
-The **installer test** requires authorized root access. Connect to the main Wi-Fi and open a verified v1.1.1 package. Replace the T10 example with your model and SSH address.
+The **installer test** requires authorized root access. Connect to the main Wi-Fi and open a verified v1.2.0 package. Replace the T10 example with your model and SSH address.
 
 ```sh
-MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 sh install.sh --check
+MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-On the hotspot itself, use `MIFI_MODEL=t10 sh install.sh --local --check`. This runs the bundled program, checks LAN DNS and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test LTE and server connectivity separately.
+Choose `MIFI_ENGINE=xray` for VLESS + REALITY + Vision or `MIFI_ENGINE=ss` for Shadowsocks. On the hotspot itself, use `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check` for example. This checks available space, runs the selected program, checks LAN DNS and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test LTE and server connectivity separately.
 
 - Set `MIFI_LAN=br0` only if `br0` holds the main Wi-Fi gateway address. Avoid guest networks and the LTE uplink.
 - Without writable SysV startup, set `MIFI_BOOT=manual`. Installation starts the service and disables previous QforMiFi autostart. Run `/data/qfort9/qformifi start` after each reboot.
-- Check the reported model and LAN. Use the same options when installing. The `ss://` password comes from your server.
+- Check the reported model and LAN. Keep the same device and network options for installation. The [server link](../README.md#server-links) selects the installed client. Only one client is kept in `/data/qfort9`. If Xray needs more space than you have, stay with Shadowsocks.
 
 ## Check IPv6 after installation
 
-All six models default to `IPV6='auto'` on a fresh v1.1.1 install. Upgrading keeps `block` or `proxy`. Follow the [automatic IPv6 guide](../README.md#automatic-ipv6) to switch.
+All six models default to `IPV6='auto'` on a fresh v1.2.0 install. Both clients use the same IPv6 checks. Upgrading keeps your existing mode. Follow the [automatic IPv6 guide](../README.md#automatic-ipv6) to switch.
 
 Run `/data/qfort9/qformifi status` on the hotspot. `IPv6 auto -> proxy` means both IPv6 paths passed. With `IPv6 auto -> block`, IPv4 stays available. If the mode stays at `block`, check the public IPv6 address on the main LAN, the carrier's IPv6 default route and kernel support. Both the hotspot and server must be able to reach Cloudflare over IPv6 on TCP and UDP port 53. Preflight alone only checks installation requirements.
 
@@ -55,7 +55,7 @@ Check [the version page for your model](access.md). On a T9, record **Model**, *
 | `891` (also `0891`), `1311`, `2602` | Community shorthand for R717 software versions. Some users report losing service after a downgrade. No universal downgrade path is confirmed. |
 | `R717F21.FR.2602`, `R717F21.FR.M2602`, `R717F21.FR.A2602` | Software, firmware and web app on a single T9, respectively. Keep all prefixes and letters. |
 | `RT410F21.FR.1792`, `RT410F21.FR.M1792`, `RT410F21.FR.A1792` | Sample software, firmware and web app versions in the [T10 guide, p. 42](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42). Do not use the T10 example to choose A10 firmware. |
-| `v1.1.1` | QforMiFi application version. Run `/data/qfort9/qformifi version`. The existing directory and `/data/qfort9/qfort9` command remain available. |
+| `v1.2.0` | QforMiFi application version. Run `/data/qfort9/qformifi version`. The existing directory and `/data/qfort9/qfort9` command remain available. |
 | `v1.0.0` | Original QforT9 for **R717 only**. Use `/data/qfort9/qfort9 version`. Its installer accepts the MDM9207 chip name as a hint for local execution. Never use that to identify a different model. |
 
 ## Recover service
@@ -66,7 +66,7 @@ Before changes, record the APN and back up the device if possible. Keep private 
 |---|---|
 | No internet after installation | Run `/data/qfort9/qformifi stop`, reconnect to the main Wi-Fi and test direct LTE. Traffic now goes directly to the carrier. If LTE works, check the server, lists and logs before restarting. |
 | An application update failed | Check `version` and `status` before retrying. If only boot registration failed, the new proxy can still be running. Review the startup mode before rebooting. |
-| An older release worked better | Select a [release for your model](https://github.com/PVQQ/QforMiFi/releases) and follow [offline verification and installation](../README.md#offline-installation-and-rollback). Use its own archive, checksums and installer. Change `auto` to `block` before returning to v1.1.0 or earlier. Only R717 can use v1.0.0. |
+| An older release worked better | Select a [release for your model](https://github.com/PVQQ/QforMiFi/releases) and follow [offline verification and installation](../README.md#offline-installation-and-rollback). Use its own archive, checksums and installer. If using Xray, first switch to a working Shadowsocks link with the v1.2.0 installer before downgrading to v1.1.x or earlier. Also change `auto` to `block` before returning to v1.1.0 or earlier. Only R717 can use v1.0.0. |
 | T9 settings changed | In **Settings → Device → Backup and Restore**, use **Back Up Now** or **Choose File → Restore Now** with a compatible backup from this unit. Factory reset clears user settings and cannot select older firmware. |
 | Direct LTE also fails | Check SIM status, plan and APN with the carrier before attempting system recovery. |
 
@@ -91,7 +91,7 @@ T-Mobile documents uploads and online updates. It does not guarantee a rollback 
 
 **Only web access?** Keep the hotspot on its stock firmware. Put a QLite-compatible router in router mode, choose the hotspot under **Internet → Repeater** as the [WISP uplink](https://docs.gl-inet.com/router/en/4/interface_guide/internet_repeater/) and use different LAN subnets. Test ordinary access before configuring QLite. Its routing defaults differ from QforMiFi's. Only devices joining the downstream router use its rules.
 
-For **compatibility reports**, include model, hardware revision, carrier, full software version and read-only summary. List hardware checks completed for TCP/UDP, DNS, IPv6, LTE reconnect, reboot, uninstall and rollback. Keep screenshots, settings, backups, raw logs and `ss://` links private.
+For **compatibility reports**, include the selected client, model, hardware revision, carrier, full software version and read-only summary. List hardware checks completed for TCP/UDP, DNS, IPv6, LTE reconnect, reboot, uninstall and rollback. Keep screenshots, settings, backups, raw logs and both `ss://` and `vless://` links private.
 
 ## Sources
 
