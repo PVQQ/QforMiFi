@@ -14,6 +14,7 @@ base=${T9_BASE:-/data/qfort9}
 run=${T9_RUN:-/run/qfort9}
 init=/etc/init.d/qfort9
 
+version=v1.0.0
 port=60080          # sslocal, transparent proxy
 dns_port=60053      # DNS for clients
 help_port=60054     # DNS between dnsmasq and sslocal
@@ -222,6 +223,19 @@ hook() {
 # Is there no such jump rule? Usage: lacks TOOL TABLE CHAIN OUR_CHAIN
 lacks() { ! rules "$1" "$2" "$3" | grep -qxF -e "$(jump "$3" "$4")"; }
 
+# Check before acquiring the table. The supervisor owns it until stop.
+# Older installations already record their LAN when they start.
+check_table() {
+    if [ -s "$run/lan" ]; then return 0; fi
+    for family in -4 -6; do
+        policy=$(ip "$family" rule) || die "cannot read $family policy rules"
+        if echo "$policy" | grep -Eq "(lookup|table)[[:space:]]+$table([[:space:]]|$)" ||
+           [ -n "$(ip "$family" route show table "$table" 2>/dev/null)" ]; then
+            die "$family routing table $table is in use. Leave it free for QforT9."
+        fi
+    done
+}
+
 # Every policy rule for our routing table, ours or not
 table_rules() { ip "$1" rule | grep "lookup $table *$"; }
 
@@ -281,29 +295,30 @@ wanted() {
     esac
 }
 
-# Fill one of our chains. Save what we asked for and how this version of iptables
-# lists it, so that has() can notice any change. Usage: fill TOOL TABLE CHAIN
-fill() {
-    forget "$1.$3"
-    chain "$1" "$2" "$3" || return 1
-    n=0
+# Use the local iptables formatter as a reference, including on old builds
+# without -C. The reference chain is never hooked into the traffic path.
+populate() {
     while read -r rule; do
         "$1" -t "$2" -A "$3" $rule || return 1
-        n=$((n+1))
     done <<EOF
-$(wanted "$1" "$3")
+$(wanted "$1" "$4")
 EOF
-    # The firmware can change our rules before we list them. Save the list only if it
-    # has as many rules as we made, and each of them is there.
-    listed=$(rules "$1" "$2" "$3")
-    [ "$(echo "$listed" | grep -c '^-A')" -eq $n ] || return 1
-    while read -r rule; do
-        "$1" -t "$2" -C "$3" $rule 2>/dev/null
-        case $? in 0|2) ;; *) return 1 ;; esac      # 2: too old to know -C
-    done <<EOF
-$(wanted "$1" "$3")
-EOF
-    { wanted "$1" "$3"; echo "$listed"; } >"$run/$1.$3"
+}
+
+fill() {
+    forget "$1.$3"
+    ref=T9_REF_$$
+    "$1" -t "$2" -N "$ref" || return 1
+    if ! populate "$1" "$2" "$ref" "$3"; then
+        unchain "$1" "$2" "$ref"
+        return 1
+    fi
+    expected=$(rules "$1" "$2" "$ref" | sed "s/^-A $ref /-A $3 /")
+    unchain "$1" "$2" "$ref" || return 1
+    [ "$(echo "$expected" | grep -c '^-A')" -eq "$(wanted "$1" "$3" | wc -l)" ] || return 1
+    chain "$1" "$2" "$3" && populate "$1" "$2" "$3" "$3" || return 1
+    [ "$(rules "$1" "$2" "$3")" = "$expected" ] || return 1
+    { wanted "$1" "$3"; echo "$expected"; } >"$run/$1.$3"
 }
 
 fw_up() {
@@ -363,8 +378,11 @@ fw_down() {
     unchain ip6tables filter T9_V6DNS
     drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
     unchain ip6tables filter T9_NOV6
-    route_down -4 0.0.0.0/0
-    route_down -6 ::/0
+    if [ -s "$run/lan" ]; then
+        route_down -4 0.0.0.0/0
+        route_down -6 ::/0
+        forget lan
+    fi
     for f in ip ip6; do
         [ -e "$run/$f.old" ] || continue
         cat "$run/$f.old" >"$nf-${f}tables"
@@ -546,6 +564,7 @@ launch() {
 
 start() {
     if running; then say "already running"; return 0; fi
+    check_table
     tidy
     launch || { stop; return 1; }
 }
@@ -553,6 +572,7 @@ start() {
 # Runs in the background, so a problem here cannot hold up the T9's own startup.
 boot() {
     if running; then return 0; fi
+    check_table
     tidy
     launch boot
 }
@@ -587,6 +607,7 @@ tidy() {
 }
 
 restart() {
+    check_table
     (prepare; load; check_lists) || exit 1
     load
     tidy
@@ -595,6 +616,7 @@ restart() {
 
 status() {
     if running; then echo "service:  running"; else echo "service:  stopped"; fi
+    echo "version:  $version"
     p=$(pid_of sslocal)
     if alive "$p"; then
         echo "sslocal:  running, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB of memory"
@@ -611,6 +633,7 @@ status() {
 # Check everything the proxy needs, the settings and the lists, without changing
 # any traffic.
 check() {
+    check_table
     load
     check_lists
     bad=0
@@ -685,11 +708,29 @@ uninstall() {
     say "removed from startup. Your settings are still in $base."
 }
 
+purge() {
+    [ "$base" = /data/qfort9 ] && [ "$run" = /run/qfort9 ] || die "unexpected directories"
+    [ ! -L "$base" ] && [ ! -L "$run" ] || die "unexpected symlink"
+    printf 'Delete QforT9, settings and lists? Type DELETE to confirm: '
+    read -r answer && [ "$answer" = DELETE ] || die "cancelled"
+    lock
+    uninstall
+    [ ! -e "$init" ] || die "could not remove startup script"
+    rm -rf /data/qfort9 || die "could not delete /data/qfort9"
+    forget settings
+    unlock
+    trap - EXIT
+    rmdir /run/qfort9 2>/dev/null || :
+    say "deleted QforT9 and its settings"
+}
+
+[ "${1:-}" != version ] || { echo "$version"; exit 0; }
 [ "$(id -u)" = 0 ] || die "run this as root"
 mkdir -p "$run" || die "cannot create $run"
 case "$1" in
     start|stop|restart|check|install|uninstall|boot) lock; "$1" ;;
-    status|main) "$1" ;;
+    status|main|purge) "$1" ;;
+    update) exec sh "$base/update.sh" --update ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
-    *) echo "Usage: qfort9 install | start | stop | restart | status | log | check | uninstall"; exit 2 ;;
+    *) echo "Usage: qfort9 install | start | stop | restart | status | version | log | check | update | uninstall | purge"; exit 2 ;;
 esac

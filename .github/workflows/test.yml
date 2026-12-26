@@ -8,6 +8,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install tools
         run: |
           sudo apt-get update
@@ -16,7 +18,7 @@ jobs:
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
       - name: ShellCheck
-        run: shellcheck -e SC2016 install.sh build.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
+        run: shellcheck -e SC2016 install.sh build.sh package.sh tests/unit.sh && shellcheck -S warning qfort9/qfort9 && shellcheck -S warning -e SC2034,SC2154 tests/network.sh
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
@@ -24,3 +26,14 @@ jobs:
           done
       - name: Network
         run: sudo THROWAWAY=yes tests/network.sh
+      - name: Check package and bundled ARM executable
+        run: |
+          sh package.sh
+          tar -xzf build/release/QforT9.tar.gz -C build
+          cmp install.sh build/QforT9-*/install.sh
+          gzip -dc qfort9/sslocal.gz > build/original
+          sh build.sh
+          cmp build/original build/sslocal
+          file build/sslocal
+          du -sb qfort9
+          wc -c build/sslocal

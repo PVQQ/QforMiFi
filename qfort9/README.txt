@@ -1,4 +1,9 @@
-QforT9: see https://github.com/PVQQ/QforT9
+QforT9   https://github.com/PVQQ/QforT9
+English   https://github.com/PVQQ/QforT9/blob/main/README.md
+中文      https://github.com/PVQQ/QforT9/blob/main/README.zh-CN.md
 
-Settings:  /data/qfort9/settings.conf, direct.txt, proxy.txt. Run restart after a change.
-Commands:  status, restart, stop, start, log, uninstall
+/data/qfort9/qfort9 status | version | check | restart | stop | start | log
+/data/qfort9/qfort9 update | uninstall | purge
+
+Edit settings.conf, direct.txt or proxy.txt, then restart.
+配置和分流列表修改后请运行 restart。uninstall 保留配置，purge 确认后删除整个安装目录。

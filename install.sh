@@ -7,7 +7,7 @@
 #
 # Set T9_HOST if the T9 is not at 192.168.0.1.
 
-url=https://codeload.github.com/PVQQ/QforT9/tar.gz/refs/heads/main
+url=https://github.com/PVQQ/QforT9/releases/download/v1.0.0
 host=${T9_HOST:-192.168.0.1}
 
 say() { echo "QforT9: $*"; }
@@ -84,7 +84,22 @@ read_link() {
 }
 
 fetch() {
-    if command -v curl >/dev/null; then curl -fsSL "$url"; else wget -qO- "$url"; fi
+    if command -v curl >/dev/null; then curl -fsSL "$url/$1"; else wget -qO- "$url/$1"; fi
+}
+
+# Read only the entry for the archive. Do not let a manifest choose local paths.
+verify() {
+    expected=$(awk '$2 == "QforT9.tar.gz" && NF == 2 {print $1}' "$tmp/SHA256SUMS")
+    case "$expected" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#expected}" = 64 ] || return 1
+    if command -v sha256sum >/dev/null; then
+        actual=$(sha256sum <"$tmp/src.tgz") || return 1
+    elif command -v shasum >/dev/null; then
+        actual=$(shasum -a 256 <"$tmp/src.tgz") || return 1
+    else
+        die "need sha256sum or shasum"
+    fi
+    [ "${actual%% *}" = "$expected" ]
 }
 
 # Runs on the T9, from the unpacked package. An update keeps the lists, and the
@@ -206,7 +221,11 @@ main() {
     else here=''; command -v ssh >/dev/null || die "ssh is missing on this computer"; fi
 
     link=${1:-}
-    if [ -z "$link" ] && { true </dev/tty; } 2>/dev/null; then
+    case "$link" in
+        --update) url=https://github.com/PVQQ/QforT9/releases/latest/download; link='' ;;
+        --keep) link='' ;;
+    esac
+    if [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
         echo "Paste your Shadowsocks link (ss://...) and press Enter."
         echo "To update and keep the server you already set, just press Enter."
         printf '> '
@@ -225,18 +244,25 @@ main() {
 
     # Use the files next to this script if there are any, otherwise download them.
     src=$(dirname "$0")
-    if [ ! -f "$0" ] || [ ! -f "$src/qfort9/sslocal.gz" ]; then
+    if [ "${1:-}" = --update ] || [ ! -f "$0" ] || [ ! -f "$src/qfort9/sslocal.gz" ]; then
         say "downloading"
         mkdir "$tmp/src"
-        fetch >"$tmp/src.tgz" || die "the download failed"
+        fetch SHA256SUMS >"$tmp/SHA256SUMS" || die "cannot download SHA256SUMS"
+        fetch QforT9.tar.gz >"$tmp/src.tgz" || die "the download failed"
+        verify || die "SHA256 verification failed, nothing installed"
         gzip -dc "$tmp/src.tgz" | tar -xf - -C "$tmp/src" || die "the download is damaged"
         rm -f "$tmp/src.tgz"
         src=$(echo "$tmp"/src/*)
+        if [ "${1:-}" = --update ]; then
+            sh "$src/install.sh" --keep || die "update failed"
+            exit 0
+        fi
     fi
     gzip -t "$src/qfort9/sslocal.gz" || die "the files are damaged. Download them again."
     cp "$src"/qfort9/* "$tmp/qfort9/" || die "cannot copy the files"
 
-    setup >"$tmp/setup"
+    cp "$src/install.sh" "$tmp/qfort9/update.sh" || die "missing installer"
+    setup >"$tmp/setup" || die "cannot prepare setup"
 
     if [ -n "$here" ]; then
         sh "$tmp/setup"

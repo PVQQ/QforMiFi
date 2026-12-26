@@ -1,79 +1,101 @@
 # QforT9
 
-A small Shadowsocks proxy for a rooted Franklin T9 (R717) hotspot. It routes by domain and IP address, for TCP, UDP and DNS, over IPv4 and IPv6.
+[中文手册](README.zh-CN.md) · [Stable release](https://github.com/PVQQ/QforT9/releases/latest)
 
-As shipped, everything goes direct and only Spotify goes through your server.
+QforT9 routes traffic from devices on a rooted Franklin T9 (R717) hotspot. By default, Spotify uses your Shadowsocks server. Other IPv4 traffic goes direct and IPv6 forwarding is blocked. The T9 itself keeps its normal connection.
+
+## Before you install
+
+- Connect to the hotspot and confirm that you have root SSH access. The default address is `192.168.0.1`. QforT9 does not root the device.
+- Enable TCP and UDP on a plain Shadowsocks server and copy its `ss://` link. Use `chacha20-ietf-poly1305` if you are setting up a new server.
+- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054 and 60080 available. QforT9 manages table 233 exclusively while running.
+- Run `df -h /data /run /` and `free` on the T9. Allow at least 5 MiB free on /data for a fresh install. The compressed executable alone is 4.35 MiB. Keep room on / for startup files and in RAM for /run, including the extracted program and an update backup. Use the computer installer if RAM is tight.
+
+**Test coverage.** CI uses a simulated hotspot with an 8,300 KiB data partition and an x86-64 proxy. It also compares the bundled ARM executable with the pinned upstream build. No specific T9 firmware revision, minimum RAM or sustained throughput has been verified on hardware.
 
 ## Install
 
-You need root SSH access to the T9. On your server, add a Shadowsocks inbound with method `chacha20-ietf-poly1305`, TCP and UDP both on, and copy its `ss://` link.
-
-On a Mac or Linux computer connected to the T9:
+On a Mac or Linux computer connected to the hotspot, run
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/PVQQ/QforT9/main/install.sh | sh
+curl -fsSL https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
 ```
 
-Paste the link, then enter the T9's SSH password. When it says `installed`, disconnect your devices from the hotspot and connect again.
-
-On Windows, log in to the T9 over SSH and run this there:
+Paste your link at the prompt, then enter the T9 SSH password. For a different address, replace the final `sh` with `T9_HOST=192.168.1.1 sh`. On Windows, open an SSH session to the T9 and run this on the hotspot if its wget supports HTTPS and redirects.
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/PVQQ/QforT9/main/install.sh | sh
+wget -qO- https://github.com/PVQQ/QforT9/releases/latest/download/install.sh | sh
 ```
 
-On a Mac or Linux you can also download this repository, unpack it and run `sh install.sh` in its folder.
-
-To update, run the same command and press Enter when it asks for the link. Your settings and lists stay as they are. If the new version does not work, the previous one comes back.
+The downloaded installer selects its own numbered release and verifies the archive with SHA256 before extraction. Downloads need `sha256sum` or `shasum`. After you see `installed`, reconnect your devices. Run `/data/qfort9/qfort9 status` on the T9. Check that the service and sslocal are running and the firewall is set. Test a listed site as well. Startup checks cannot verify your server password.
 
 ## Routing
 
-| `DEFAULT` in `settings.conf` | Result |
+Edit `/data/qfort9/settings.conf` on the T9. Keep the single quotes. This file is read by a root shell, so keep it private and only use settings you trust. Back up this file and the two lists before upgrades.
+
+| Setting | Effect |
 |---|---|
-| `direct` | Everything goes direct, except `proxy.txt` |
-| `proxy` | Everything goes through the server, except `direct.txt` |
+| `DEFAULT='direct'` | Only entries in `proxy.txt` use the server. |
+| `DEFAULT='proxy'` | Traffic uses the server except for `direct.txt` and local exceptions. |
+| `IPV6='block'` | Reject forwarded IPv6. This is the default. |
+| `IPV6='proxy'` | Apply the same routing rules to IPv6. The server needs IPv6 connectivity. |
+| `DNS='1.1.1.1'` | Resolver for proxied domains, reached through the server. |
+| `LAN='bridge0'` | Hotspot network interface. |
 
-The settings and both lists are in `/data/qfort9` on the T9. The lists take one domain, IP address or range per line. `proxy.txt` comes with the domains of geosite:spotify. Run `/data/qfort9/qfort9 restart` after a change.
+Put one domain, IP address or CIDR per line in `proxy.txt` or `direct.txt`. Domain rules cover subdomains. Keep `mobile.hotspot` in the direct list. For example, to add a domain and an address range to the default proxy list, append
 
-## Commands
+```text
+example.org
+203.0.113.0/24
+```
 
-`/data/qfort9/qfort9` followed by:
+Run `/data/qfort9/qfort9 check`, then `/data/qfort9/qfort9 restart`. Reconnect clients to clear old connections. Avoid overlapping entries. Sites sharing a CDN address may follow the same rule.
 
-| Command | What it does |
+The installer reads SERVER, PORT, METHOD and PASSWORD from the link. It accepts `aes-128-gcm`, `aes-256-gcm`, `chacha20-ietf-poly1305` (also `chacha20-poly1305`), `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm` and `2022-blake3-chacha20-poly1305`. Use a valid key for the selected method. Plugins and extra transports are unsupported.
+
+## Commands on the T9
+
+Prefix each command with `/data/qfort9/qfort9`.
+
+| Command | Result |
 |---|---|
-| `status` | Shows what is running, memory use and the last messages |
-| `restart` | Applies changes to the settings and lists |
-| `stop` | Goes direct until the next start or reboot |
-| `start` | Turns it on again |
-| `log` | Shows all messages since the last start |
-| `uninstall` | Stops it and removes it from startup |
+| `version` / `status` | Print the version or inspect the service, memory, firewall and recent messages. |
+| `check` | Check settings, lists, tools, routing and kernel support. |
+| `log` | Show available boot and runtime logs. |
+| `restart` | Apply changes. |
+| `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
+| `update` | Download and verify the latest stable package, keeping the server and lists. |
+| `uninstall` | Stop routing and disable startup. Files and credentials remain on disk. |
+| `purge` | Type `DELETE` to remove the whole /data/qfort9 directory, including settings and custom files. |
 
-## Good to know
+To change servers, repeat the computer install and paste a new link. Press Enter on an empty line to keep the current one. A successful install enables startup. A failed upgrade attempts to restore the previous files, service and startup state. If startup registration alone fails, the new version stays running. Free space on / and repeat the install before rebooting.
 
-- If your server fails, only proxied traffic stops. If sslocal fails, all TCP and
-  UDP from your devices stops until it restarts, normally within 5 seconds. The
-  admin page at http://192.168.0.1 and SSH keep working. Use "stop" to go direct.
-- After sslocal restarts, a listed domain such as Spotify can go direct for about
-  a minute, until devices look it up again. Reconnecting them fixes it at once.
-- Traffic can go direct for a short time in three cases: at boot, until the rules
-  are set; if the T9 resets its own firewall, usually for less than 10 seconds;
-  and if an update fails, until the previous version is back.
-- If the proxy cannot start at boot, for example because of a typo in
-  settings.conf, traffic goes direct. Check "status" after a change.
-- Only TCP and UDP are proxied. Ping and VPN types such as IPsec go direct over
-  IPv4. So do private address ranges.
-- A domain rule also applies to the IP address behind it. Other sites on the same
-  address, common with CDNs, can then follow the same rule.
-- Rules by domain need the device to use the T9 for DNS. A browser with its own
-  encrypted DNS still works, but its traffic follows only IP rules and DEFAULT.
-- The T9's own traffic (updates, time) is not proxied, only connected devices.
-- Even direct traffic passes through sslocal, so the T9's processor limits its speed.
+## Offline installation and rollback
 
-## Tests
+Download all three assets from the [chosen release](https://github.com/PVQQ/QforT9/releases). In a clean directory on Linux, run the following commands for v1.0.0. For another version, change the directory name. On macOS use `shasum -a 256 -c SHA256SUMS` in the first line.
 
-`tests/unit.sh` checks how links, settings and lists are read. `tests/network.sh` runs everything else in a simulated network, on a Linux machine you can throw away. GitHub runs both after every change.
+```sh
+sha256sum -c SHA256SUMS &&
+tar -xzf QforT9.tar.gz &&
+sh QforT9-v1.0.0/install.sh
+```
 
-## Credits
+Use the same steps to return to an earlier release. Restore compatible settings if needed. Only use trusted packages. Checksums from the release detect download errors but do not independently authenticate the publisher.
 
-- [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0, MIT License. `qfort9/sslocal.gz` is `sslocal` from its official ARMv7 release, unmodified. `build.sh` makes that file again.
-- [domain-list-community](https://github.com/v2fly/domain-list-community), MIT License, for the Spotify domains.
+## Troubleshooting
+
+- **Some sites go direct.** Clients need to use the hotspot DNS for domain rules. Private DNS or browser DNS over HTTPS leaves only IP rules and DEFAULT. After sslocal restarts, a cached domain can go direct for about a minute. Reconnect to refresh it.
+- **No connection.** Try `status`, `log` and `check`. If the server fails, proxied sites fail. If sslocal fails, even direct TCP and UDP can stall until the supervisor restarts it, normally within five seconds. The local admin page and SSH remain available. Run `stop` for direct access.
+- **Table 233 in use.** Inspect `ip rule`, `ip -6 rule` and both routing tables. Resolve the conflict with the other service before installing. Do not flush a shared table.
+- **Download or checksum error.** Retry from a computer or use the verified offline package. Never skip verification to fix a download error.
+- **Direct traffic during recovery.** Traffic can go direct during boot, a firmware firewall reset or update rollback. It can stay direct if startup fails. QforT9 handles client TCP and UDP only. Private IPv4 ranges, ping and protocols such as IPsec bypass the proxy. Even direct public TCP and UDP pass through sslocal, so CPU speed limits throughput.
+
+## Build and tests
+
+On Linux, `sh build.sh` recreates the ARM package from the pinned release. `sh package.sh` assembles release assets under `build/release`. Run `tests/unit.sh` without root. Run `tests/network.sh` only in a disposable VM following its header. It changes root login settings, startup files and networking.
+
+For a release, update the version in the service, installer and release notes together. Push a matching version tag at the tested main commit, or run Release from main. The workflow requires successful push tests.
+
+## License
+
+[MIT](LICENSE). Includes [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 and Spotify domains from [domain-list-community](https://github.com/v2fly/domain-list-community). Both upstream licenses are included in `qfort9/`.

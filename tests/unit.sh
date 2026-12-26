@@ -87,13 +87,14 @@ cp qfort9/direct.txt qfort9/proxy.txt "$tmp/base/"; is 'lists as shipped' "$(run
 # it is listed, like firmware that is faster than us. OLD=1 does not know -C.
 cat >"$tmp/iptables" <<'EOF'
 iptables() {
-    shift 2; c=$run/chain what=$1; shift 2
+    shift 2; c=$run/$2 what=$1 name=$2; shift 2
     case $what in
         -N|-F) : >"$c" ;;
-        -A) echo "-A T9_DNS $*" >>"$c" ;;
+        -A) echo "-A $name $*" >>"$c" ;;
         -S)
-            if [ -n "$MEDDLE" ]; then sed "$MEDDLE" "$c" >"$c.new"; mv "$c.new" "$c"; fi
+            if [ "$name" = T9_DNS ] && [ -n "$MEDDLE" ]; then sed "$MEDDLE" "$c" >"$c.new"; mv "$c.new" "$c"; fi
             echo '-N T9_DNS'; cat "$c" ;;
+        -X) rm -f "$c" ;;
         -C) [ -z "$OLD" ] || return 2; grep -qxF -e "-A T9_DNS $*" "$c" ;;
     esac
 }
@@ -104,6 +105,8 @@ is 'rules are saved without -C' "$(filled 'OLD=1;')" saved
 is 'a rule is missing' "$(filled 'MEDDLE=1d;')" ''
 is 'a rule is replaced before we look' "$(filled 'MEDDLE=s/tcp/udp/;')" ''
 is 'a port is changed before we look' "$(filled 'MEDDLE=2s/60053/53/;')" ''
+is 'rules swapped before snapshot' "$(filled 'MEDDLE=1h\;1d\;2G;')" ''
+is 'duplicate UDP without -C' "$(filled 'OLD=1; MEDDLE=s/tcp/udp/;')" ''
 is 'the next try works' "$(filled 'MEDDLE=s/tcp/udp/; fill iptables nat T9_DNS; MEDDLE="";')" saved
 
 [ $bad = 0 ] && echo "unit tests passed: $SH, $AWK"

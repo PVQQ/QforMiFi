@@ -78,6 +78,16 @@ is 'needs a server' "$(q start 2>&1 | grep -c 'fill in SERVER')" 1
 set_to SERVER $srv; sed -i "s|^PASSWORD=.*|PASSWORD='$(printf %s "$password" | sed 's/[\\&|]/\\&/g')'|" $base/settings.conf
 echo px.direct.test >$base/proxy.txt; printf 'direct.test\n203.0.113.99\r\n' >>$base/direct.txt
 set_to DEFAULT proxy
+is 'version' "$(q version)" "$(sed -n 's/^version=//p' "$base/qfort9")"
+on_t9 ip rule add fwmark 0x5 priority 95 table 233
+q check >/dev/null; is 'refuse a reserved table' $? 1
+q stop >/dev/null
+is 'preserve the existing rule' "$(on_t9 ip rule | grep -c 'fwmark 0x5 lookup 233')" 1
+on_t9 ip rule del table 233
+on_t9 ip route add unreachable default table 233
+q install >/dev/null; is 'refuse an occupied table with no rule' $? 1
+is 'preserve the existing route' "$(on_t9 ip route show table 233 | grep -c unreachable)" 1
+on_t9 ip route del unreachable default table 233
 
 for mode in block proxy; do
     part "everything through the server, IPv6: $mode"
@@ -240,7 +250,7 @@ old=$(pid sslocal); kill -9 "$(pid main)"; q start; is 'the old sslocal is gone'
 part 'reboot'
 pkill -9 -f 'qfort9 main'; pkill -9 sslocal; pkill -9 -f dnsmasq.conf
 on_t9 sh -c 'iptables -t mangle -F; iptables -t nat -F PREROUTING; iptables -t mangle -X; iptables -t nat -X; ip6tables -F; ip6tables -X; ip6tables -t mangle -F; ip6tables -t mangle -X
-    ip rule del table 233; ip -6 rule del table 233; ip link set bridge0 down; ip addr flush dev bridge0'
+    ip rule del table 233; ip -6 rule del table 233; ip route flush table 233; ip -6 route flush table 233; ip link set bridge0 down; ip addr flush dev bridge0'
 mv $run "$tmp/before-reboot"
 SECONDS=0; on_t9 /etc/init.d/qfort9 start; is 'does not hold up the startup' "$([ $SECONDS -le 2 ] && echo yes)" yes
 sleep 3; ip -n t9 link set bridge0 up; address t9 bridge0 192.168.0.1/24 2001:db8:a::1/64
@@ -259,8 +269,11 @@ dropbearkey -t rsa -f "$tmp/host_key" >/dev/null 2>&1
 on_t9 "${DROPBEAR:-dropbear}" -F -E -r "$tmp/host_key" -p 192.168.0.1:22 2>"$tmp/ssh.log" &
 
 # The package as GitHub packs it, and the installer that downloads it from here
-pack_web() { (cd "$pack" && tar -czf "$tmp/web/main.tgz" --transform 's|^\.|QforT9-main|' .); }
-pack_web; sed 's|^url=.*|url=http://203.0.113.90:8000/main.tgz|' "$pack/install.sh" >"$tmp/web/install.sh"
+pack_web() {
+    (cd "$pack" && tar -czf "$tmp/web/QforT9.tar.gz" --transform 's|^\.|QforT9|' .)
+    (cd "$tmp/web" && sha256sum QforT9.tar.gz >SHA256SUMS)
+}
+pack_web; sed 's|^url=.*|url=http://203.0.113.90:8000|' "$pack/install.sh" >"$tmp/web/install.sh"
 (cd "$tmp/web" && exec ip netns exec net python3 -m http.server 8000 >/dev/null 2>&1) &
 link="ss://$(printf %s "chacha20-ietf-poly1305:$password" | base64 -w0 | tr '+/' '-_' | tr -d =)@$srv:8388#my%20node"
 from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$pack/install.sh"; }
@@ -274,6 +287,9 @@ same() { is 'nothing in /data changed' "$(diff -r "$tmp/kept" $base && echo same
 sleep 1
 
 part 'install that cannot work'
+echo invalid >"$tmp/web/SHA256SUMS"
+from_t9 "$link" 2>&1 | grep -q 'SHA256 verification failed'; is 'reject a bad checksum' $? 0
+pack_web
 from_computer vmess://x >/dev/null; is 'wrong link' $? 1
 from_computer "$link" nope >/dev/null; is 'wrong password' $? 1
 from_computer '' | tail -n 3; is 'no link' "${PIPESTATUS[0]}" 1
@@ -349,5 +365,17 @@ cp "$tmp/good.gz" "$pack/qfort9/sslocal.gz"; pack_web
 sed -i '/^METHOD=/d' $base/settings.conf; from_t9 "$link"; is 'a setting is missing' "$?$(grep -c '^METHOD=' $base/settings.conf)" 01; works
 : >$base/settings.conf; from_t9 "$link"; is 'settings are empty' "$?$(grep -c '^[A-Z0-9]*=' $base/settings.conf)" 08; works; leftovers
 mkdir /data/t9proxy; from_t9; is 'an older t9proxy is in the way' $? 1; rmdir /data/t9proxy
+
+part 'on-device update and purge'
+sed -i 's|https://github.com/PVQQ/QforT9/releases/latest/download|http://203.0.113.90:8000|' "$base/update.sh"
+on_t9 sh -c 'busybox mount --bind "$1" /proc/cpuinfo; /data/qfort9/qfort9 update' sh "$tmp/cpuinfo"
+is 'update from the stable release' $? 0
+works
+echo cancel | q purge >/dev/null; is 'purge requires confirmation' $? 1
+is 'still installed' "$(starts_at_boot)" 4
+echo DELETE | q purge >/dev/null; is 'purge confirmed' $? 0
+is 'settings removed' "$(test ! -e "$base" && echo yes)" yes
+is 'boot links removed' "$(starts_at_boot)" 0
+is 'direct after purge' "$(dev tcp 203.0.113.81)" "$t9"
 
 echo; if [ $bad = 0 ]; then echo 'network tests passed'; else echo "$bad network tests FAILED"; exit 1; fi
