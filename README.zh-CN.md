@@ -6,7 +6,7 @@ QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spo
 
 **安装需要热点的 root 权限。** 已有授权的 SSH 或本机 root Shell，可直接[预检和安装](#安装)。只有网页权限时，可先看[登录与运营商解锁](docs/access.zh-CN.md)或用[下游路由器](docs/hotspots.zh-CN.md#lte)。换卡解锁不会开启 SSH。
 
-**已安装？** 手机连主 Wi-Fi，打开安装器显示的 [HTTPS 管理页](#手机管理)。日常管理无需电脑或外网。
+**已安装？** 手机连主 Wi-Fi，打开安装器显示的 [管理页](#手机管理)。日常管理无需电脑或外网。
 
 ## 机型与协议
 
@@ -34,14 +34,14 @@ QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spo
 
 ## 安装
 
-**下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建好的管理服务和 Xray。
+**下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建好的管理服务和 Xray。
 
 **首次安装**　连接热点主 Wi-Fi，确认 LTE 直连正常。六款机型都使用 `/data/qformifi` 和 `/run/qformifi`。从 v1.3.0 升级可在热点授权终端运行 `/data/qformifi/qformifi update`，保留配置并记下新密码。旧管理页升级后若看不到密码，请运行 `/data/qformifi/qformifi web reset`。更早版本目录不同，请先用原版卸载命令清理。
 
 ### 安装向导
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh
 MIFI_LANG=zh sh install.sh --wizard
 ```
 
@@ -61,7 +61,7 @@ MIFI_LANG=zh sh install.sh --wizard
 向导安装成功后可跳过本节。将示例中的 `t10` 换成[机型表](#机型与协议)中对应的值。
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -73,7 +73,7 @@ MIFI_ENGINE=ss sh install.sh --check
 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-看到 `preflight passed` 后，核对输出里的机型、LAN 接口和自启方式。在同一终端运行下列命令，按提示粘贴节点链接并按回车，通常不会显示粘贴的内容。首次安装必须提供链接，已有配置才可以直接按回车保留原节点。正式安装由链接选择引擎，`MIFI_ENGINE` 仅用于未提供链接时的预检。
+看到 `preflight passed` 后，核对输出里的机型、LAN 接口和自启方式。在同一终端运行下列命令，按提示粘贴节点链接并按回车，终端会显示粘贴的链接。若不希望显示，使用下方的 `--stdin` 从私密文件读取。首次安装必须提供链接，已有配置才可以直接按回车保留原节点。正式安装由链接选择引擎，`MIFI_ENGINE` 仅用于未提供链接时的预检。
 
 ```sh
 sh install.sh
@@ -91,12 +91,18 @@ sh install.sh
 
 ## 手机管理
 
+**从 v1.4.0 升级**　热点能正常验证 GitHub 下载证书时，可运行 `/data/qformifi/qformifi update`。没有 curl 时安装器可使用 wget。如果证书校验失败，请在可信电脑上下载并校验与当前协议一致的[离线包](#离线安装与回退)，传到热点后在新目录解压，进入解压出的目录运行 `sh install.sh --local --keep`。保留节点和规则，不必再次输入链接。
+
+**在可信局域网使用 HTTP**　在热点执行 `/data/qformifi/qformifi web http`，打开输出的网址，通常是 `http://192.168.0.1:8080/`。端口从 8080 到 8089 依次尝试，重启后保留选择。HTTP 会明文传输密码、会话和节点链接，请勿与访客共用网络。运行 `/data/qformifi/qformifi web https` 可切回默认加密模式。切换只重启管理服务，需要重新登录。
+
+**默认 HTTPS 登录步骤**
+
 1. **保存安装结果，别把终端截图发给别人。** 安装器会显示 HTTPS 地址、随机管理密码和证书 SHA-256 指纹。密码只在生成时显示一次。此后可以关掉电脑。
 2. 手机连热点的**主 Wi-Fi**，在浏览器打开安装器显示的完整地址，例如 `https://192.168.0.1:8443/`。服务在 8443 到 8452 中选择第一个空闲端口。原厂管理页的地址和密码保持不变。
 3. 每台热点各自生成自签名证书。输入密码前，请把浏览器显示的证书指纹与安装结果核对，也可通过可信 SSH 运行 `/data/qformifi/qformifi web status` 查看。无法核对或指纹意外变化时，先用[电脑端 SSH 管理](#本地管理页)。热点的 LAN 地址变化后会重新生成证书。
 4. 用 **QforMiFi 管理密码**登录，在「备份与安全」中修改密码。可收藏网址，或在 Safari、Chrome 菜单提供「添加到主屏幕」时添加快捷方式。只保存网址。页面支持中英文，深浅配色跟随系统，所有资源均由热点提供。
 
-<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/phone-zh.png" width="26%" alt="手机主页显示流量、节点、电池和蜂窝网络"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/desktop-zh.png" width="71%" alt="电脑浏览器打开同一热点的管理页"></p>
+<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/phone-zh.png" width="26%" alt="手机主页显示流量、节点、电池和蜂窝网络"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/desktop-zh.png" width="71%" alt="电脑浏览器打开同一热点的管理页"></p>
 
 *Chrome 截图使用模拟数据，节点地址已遮挡。*
 
@@ -201,6 +207,7 @@ example.org
 | `version` / `status` | 查看版本，或查看运行状态、内存、防火墙和最近日志。 |
 | `check` | 检查配置、名单、系统工具、路由和内核支持。 |
 | `web status` / `web reset` | 查看管理地址和证书指纹，或重置密码并启动管理页。 |
+| `web http` / `web https` | 切换局域网管理协议，同时只监听一种协议。 |
 | `web off` / `web on` | 单独关闭或开启管理服务，升级和重启保留选择。 |
 | `nodes list` | 只列出节点名称、编号、协议和选中状态，以及自动切换偏好。 |
 | `log` | 查看现有启动日志和运行日志。 |
@@ -214,16 +221,16 @@ example.org
 
 ## 离线安装与回退
 
-如果确定只需要一种协议，可选 [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-ss.tar.gz) 或 [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-xray.tar.gz)。把下方校验与解压命令中的文件名一起换掉。两种精简包均含热点管理页。在线安装已知协议或从 v1.4.0 更新时会优先下载单协议包。向导尚未确定协议时使用完整包。
+如果确定只需要一种协议，可选 [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi-ss.tar.gz) 或 [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi-xray.tar.gz)。把下方校验与解压命令中的文件名一起换掉。两种精简包均含热点管理页。在线安装已知协议或从 v1.4.0 更新时会优先下载单协议包。向导尚未确定协议时使用完整包。
 
 回退至 v1.3.0 前请先在热点运行 `/data/qformifi/qformifi web off` 并妥善保存备份。旧版不提供热点管理页，也不会恢复节点库。
 
-从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.4.0 为例，下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
+从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.4.1 为例，下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.4.0
+cd QforMiFi-v1.4.1
 ```
 
 进入解压目录，运行向导或按手动步骤安装。要重装目录结构相同的已知可用版本，请用该版本的校验文件和安装器。请私下备份配置和名单。校验能发现下载损坏，无法独立证明发布者身份。
@@ -250,7 +257,7 @@ sh package.sh
 
 脚本会拉取固定的 [Xray-core v26.12.22 源码](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349)，测试本仓库 `xray/` 下的客户端，并构建 ARMv7 和 x86-64 程序。`build/release` 中的发行包包含两种压缩后的 ARM 客户端，离线安装请使用发行包。
 
-本机安装 GCC 后可运行 `sh tools/build-web.sh native` 和 `python3 tests/https.py --browser` 测试真实 HTTPS。浏览器测试需要 Playwright 和 Chrome。用 `sh tests/nodes.sh`、`sh tests/snapshot.sh`、`sh tests/insights.sh` 和 `sh tests/web-service.sh` 检查各项功能。
+本机安装 GCC 后可运行 `sh tools/build-web.sh native` 和 `python3 tests/https.py --browser` 测试真实 HTTP 和 HTTPS。浏览器测试需要 Playwright 和 Chrome。用 `sh tests/nodes.sh`、`sh tests/snapshot.sh`、`sh tests/insights.sh` 和 `sh tests/web-service.sh` 检查各项功能。
 
 无需 root 即可运行 `sh tests/unit.sh`、`sh tests/wizard.sh`、`sh tests/panel.sh`、`python3 tests/manager.py` 和 `python3 tests/hardware.py`。`python3 tests/browser.py` 通过 Playwright 和 Chrome 操作模拟热点页面。请仅在两台独立、可销毁的虚拟机中分别运行 `tests/network.sh` 和 `tests/xray-network.sh`。两者会改动网络和启动配置，Shadowsocks 测试还会更改 root 登录设置并验证 SSH 管理。
 

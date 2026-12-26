@@ -226,8 +226,10 @@ for profile in t9 t10 a10 linkzone2 tmohs1 turbo2; do
     if [[ $profile == t9 ]]; then test_t9; fi
     q stop
     q web status
+    q web http
+    grep -q '^http://' "$run/web.url"
     ip netns exec dev curl -kfSs --max-time 10 "$(cat "$run/web.url")" -o "$tmp/home"
-    grep -q /device.js "$tmp/home"
+    grep -q '<html data-hotspot' "$tmp/home"
     state >"$tmp/firewall"
     is 'firewall and policy rules removed' "$(count grep -cE 'MIFI_|233' "$tmp/firewall")" 0
     is 'no client remains' "$(count pgrep -fc "^$run/(xray|sslocal|probe6) ")" 0

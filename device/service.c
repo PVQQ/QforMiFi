@@ -268,12 +268,13 @@ static int serve(Identity *id, const char *iface, struct in_addr ip) {
         setsockopt(server,SOL_SOCKET,SO_BINDTODEVICE,iface,strlen(iface)+1)) return 1;
     struct sockaddr_in addr={.sin_family=AF_INET,.sin_addr=ip};
     unsigned port;
-    for (port=8443;port<=8452;port++) {
+    unsigned first=id?8443:8080;
+    for (port=first;port<first+10;port++) {
         addr.sin_port=htons(port);
         if (!bind(server,(struct sockaddr *)&addr,sizeof addr)) break;
         if (errno!=EADDRINUSE) return 1;
     }
-    if (port>8452 || listen(server,8)) return 1;
+    if (port>=first+10 || listen(server,8)) return 1;
     snprintf(authority,sizeof authority,"%s:%u",inet_ntoa(ip),port);
     char state[320];
     snprintf(state,sizeof state,"%s/web.url",rundir);
@@ -286,7 +287,7 @@ static int serve(Identity *id, const char *iface, struct in_addr ip) {
     fclose(pidout);
     FILE *info=fopen(state,"w");
     if (!info) return 1;
-    fprintf(info,"https://%s/\n",authority);
+    fprintf(info,"%s://%s/\n",id?"https":"http",authority);
     fclose(info);
     struct pollfd fds[WORKERS+1];
     for (int i=0;i<=WORKERS;i++) fds[i]=(struct pollfd){.fd=-1,.events=POLLIN};
@@ -399,8 +400,9 @@ int main(int argc, char **argv) {
         fingerprint(&id);
         return 0;
     }
+    bool http=access(".web.http",F_OK)==0;
     if (argc!=5 || strcmp(argv[1],"serve") || strlen(argv[4])>=sizeof rundir ||
-        argv[4][0]!='/' || identity(&id,ip,false) || access(".web.auth",R_OK)) return 1;
+        argv[4][0]!='/' || (!http && identity(&id,ip,false)) || access(".web.auth",R_OK)) return 1;
     strcpy(rundir,argv[4]);
-    return serve(&id,argv[3],ip);
+    return serve(http?NULL:&id,argv[3],ip);
 }

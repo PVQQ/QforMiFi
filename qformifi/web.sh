@@ -41,16 +41,26 @@ show() {
     [ -s "$run/web.url" ] && live || { echo "Web: offline"; return 1; }
     printf 'QforMiFi Web: '
     cat "$run/web.url"
-    "$binary" fingerprint "$ip4"
+    if grep -q '^http://' "$run/web.url"; then
+        echo 'HTTP is unencrypted. Use trusted Wi-Fi only. / HTTP 明文传输，仅限可信 Wi-Fi。'
+    else
+        "$binary" fingerprint "$ip4"
+    fi
 }
 case "${1:-status}" in
     status) address && show; exit $? ;;
     stop) : >"$run/web.stop"; stop_web; exit 0 ;;
     off) : >.web.disabled; stop_web; exit 0 ;;
-    reset|on) stop_web; rm -f .web.disabled "$run/web.stop" ;;
+    http|https|reset|on)
+        stop_web
+        case "$1" in
+            http) : >.web.http ;;
+            https) rm -f .web.http ;;
+        esac
+        rm -f .web.disabled "$run/web.stop" ;;
     activate) [ ! -e .web.disabled ] || exit 0; rm -f "$run/web.stop" ;;
     boot|resume) [ ! -e .web.disabled ] && [ ! -e "$run/web.stop" ] || exit 0 ;;
-    *) echo 'Usage: qformifi web [status|on|off|reset]'; exit 2 ;;
+    *) echo 'Usage: qformifi web [status|on|off|reset|http|https]'; exit 2 ;;
 esac
 if live; then
     if ! address || ! tr '\000' ' ' 2>/dev/null <"/proc/$pid/cmdline" | grep -Fq -e "$binary serve $ip4 $lan $run "; then
@@ -77,11 +87,11 @@ case "$1" in
             sleep 5
         done
         [ ! -e .web.disabled ] && [ ! -e "$run/web.stop" ] || exit 0
-        "$binary" identity "$ip4" >/dev/null
+        [ -f .web.http ] || "$binary" identity "$ip4" >/dev/null
         exec "$binary" serve "$ip4" "$lan" "$run" ;;
 esac
 address || exit 1
-"$binary" identity "$ip4" >/dev/null
+[ -f .web.http ] || "$binary" identity "$ip4" >/dev/null
 rm -f "$run/web.url"
 if command -v setsid >/dev/null; then
     setsid "$binary" serve "$ip4" "$lan" "$run" </dev/null >/dev/null 2>&1 &

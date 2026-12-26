@@ -445,6 +445,11 @@ is 'preflight leaves the service running' "$(pid main)" "$old"
 part 'standalone hotspot HTTPS, password and offline node switch'
 TEST_NODE="$link" ip netns exec dev python3 phone.py "$tmp/installation"
 is 'phone login, encrypted backup, stop, restore and resume' $? 0
+q web http >"$tmp/http"
+is 'T9 explicit HTTP mode' "$(grep -c '^QforMiFi Web: http://192.168.0.1:' "$tmp/http")" 1
+is 'T9 self-contained HTTP dashboard' "$(ip netns exec dev curl -fsS --max-time 10 "$(cat "$run/web.url")" | grep -c '<html data-hotspot')" 1
+q web https >"$tmp/secure"
+is 'T9 returns to HTTPS' "$(grep -c '^QforMiFi Web: https://192.168.0.1:' "$tmp/secure")" 1
 q web off
 is 'Web can be disabled independently' "$(test ! -e "$run/web.pid" && echo yes)" yes
 works
@@ -576,7 +581,7 @@ for profile in t10 a10 linkzone2 tmohs1 turbo2; do
     esac
     is "$profile installed" $? 0
     is 'saved the model' "$(cat "$base/model")" "$profile"
-    is "$profile Web manager over Wi-Fi" "$(ip netns exec dev curl -kfSs --max-time 10 "$(cat "$run/web.url")" | grep -c '/device.js')" 1
+    is "$profile Web manager over Wi-Fi" "$(ip netns exec dev curl -kfSs --max-time 10 "$(cat "$run/web.url")" | grep -c '<html data-hotspot')" 1
     is 'selected the client bridge' "$(cat "$run/lan")" br0
     is 'manual startup' "$(cat "$base/boot") $(starts_at_boot)" 'manual 0'
     works

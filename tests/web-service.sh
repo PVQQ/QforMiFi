@@ -88,7 +88,8 @@ case "$1" in
         trap 'echo "stop $2 $3" >>events; exit 0' TERM INT
         echo "serve $2 $3" >>events
         echo "$$" >"$4/web.pid"
-        echo "https://$2:8443/" >"$4/web.url"
+        if [ -f .web.http ]; then echo "http://$2:8080/"
+        else echo "https://$2:8443/"; fi >"$4/web.url"
         while [ -d "$4" ]; do /bin/sleep 0.05; done ;;
     *) exit 2 ;;
 esac
@@ -200,4 +201,13 @@ if cmp -s "$tmp/auth" "$base/.web.auth"; then exit 1; fi
 online 192.168.8.1 br0
 web stop
 offline
+web http >"$tmp/http"
+grep -Fxq 'QforMiFi Web: http://192.168.8.1:8080/' "$tmp/http"
+! grep -q 'Certificate' "$tmp/http" || exit 1
+web stop
+web activate >"$tmp/again"
+grep -Fq 'http://192.168.8.1:8080/' "$tmp/again"
+web https >"$tmp/secure"
+online 192.168.8.1 br0
+web stop
 echo "Web supervisor tests passed: $SH"

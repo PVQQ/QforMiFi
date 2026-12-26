@@ -7,6 +7,9 @@ Compare the certificate fingerprint before signing in. Stop keeps Web online.
 手机连主 Wi-Fi，打开安装器显示的 HTTPS 地址。核对证书指纹后用独立管理密码登录。
 停止分流后仍可管理。电脑备用方式为发行包内的 python3 manage.py。
 
+Use web http only on trusted Wi-Fi. It sends credentials in clear text.
+仅在可信 Wi-Fi 下使用明文 HTTP。用 web https 切回默认加密连接。
+/data/qformifi/qformifi web http | web https
 /data/qformifi/qformifi web status | web reset | web off | web on
 /data/qformifi/qformifi status | version | check | restart | stop | start | log
 /data/qformifi/qformifi update | uninstall | purge

@@ -4,7 +4,7 @@
 # sh install.sh [--local] [--check] [--stdin | 'ss://...' | 'vless://...']
 # sh install.sh [--local] --wizard
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;
@@ -159,7 +159,17 @@ read_link() {
 }
 
 fetch() {
-    if command -v curl >/dev/null; then curl -fsSL "$url/$1"; else wget -qO- "$url/$1"; fi
+    if command -v curl >/dev/null; then
+        curl -fsSL "$url/$1"
+    elif command -v wget >/dev/null; then
+        wget -qO- "$url/$1" || {
+            echo 'Download failed. Check the clock and CA certificates or use the verified offline archive. / 下载失败，请检查时间和 CA 证书，或使用已校验的离线包。' >&2
+            return 1
+        }
+    else
+        echo 'No curl or wget. Use the verified offline archive. / 缺少下载工具，请用已校验的离线包。' >&2
+        return 1
+    fi
 }
 
 # Read only the entry for the archive. Do not let a manifest choose local paths.
@@ -409,10 +419,9 @@ ssh_hotspot() {
 }
 
 # Always read interactive answers from a terminal, even when the installer
-# itself came in on stdin. Restore the terminal on interrupts and errors.
+# itself came in on stdin. Leave normal terminal editing and echo enabled.
 cleanup_install() {
     result=$?
-    if [ -n "$tty_mode" ]; then stty "$tty_mode" </dev/tty; fi
     if [ "$result" = 8 ] && [ -d "$tmp/old" ]; then
         rm -rf "${tmp:?}/qformifi" "$tmp/setup" "$tmp/log" "$tmp/src" "$tmp/SHA256SUMS"
     else
@@ -421,20 +430,8 @@ cleanup_install() {
 }
 
 prompt_link() {
-    if tty_mode=$(stty -g </dev/tty 2>/dev/null); then
-        stty -echo </dev/tty || die "cannot disable terminal echo"
-    else
-        tty_mode=''
-        [ -z "$wizard" ] || die "Cannot hide input. Use --stdin. / 无法隐藏输入，请改用 --stdin。"
-        echo "Warning: input will be visible. Use --stdin to read from a private file."
-    fi
     printf '> '
     IFS= read -r link </dev/tty || die "cannot read a link"
-    if [ -n "$tty_mode" ]; then
-        stty "$tty_mode" </dev/tty || die "cannot restore terminal"
-        tty_mode=''
-        echo
-    fi
 }
 
 stage_link() {
@@ -549,7 +546,7 @@ wizard_device() {
     if [ "$profile" != none ]; then
         wizard_text "Press Enter to keep your current $profile server." "直接回车保留当前 $profile 节点。"
     fi
-    wizard_text "Paste one ss:// or vless:// link (hidden)." "请粘贴一条 ss:// 或 vless:// 链接（输入隐藏）。"
+    wizard_text "Paste one ss:// or vless:// link. Visible on screen. Keep it private." "请粘贴一条 ss:// 或 vless:// 链接。输入可见，请勿录屏或分享。"
     prompt_link
     [ -n "$link" ] || [ "$profile" != none ] || die "A link is required. / 首次安装需要节点链接。"
 }
@@ -640,13 +637,12 @@ main() {
 
     umask 077
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/qformifi.XXXXXX") || die "cannot create a temporary folder"
-    tty_mode=''
     trap cleanup_install EXIT
     trap 'exit 1' HUP INT TERM
 
     mkdir "$tmp/qformifi" || die "cannot create staging folder"
     if [ -z "$wizard$node" ] && [ "$action" = install ] && [ "$#" = 0 ] && { true </dev/tty; } 2>/dev/null; then
-        echo "Paste a Shadowsocks or VLESS REALITY Vision link and press Enter."
+        echo "Paste a Shadowsocks or VLESS REALITY Vision link and press Enter. Input is visible. Keep it private."
         echo "To update and keep the server you already set, just press Enter."
         prompt_link
     fi

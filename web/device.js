@@ -1,6 +1,6 @@
 'use strict'
 // Hotspot only. The loopback desktop adapter in app.js keeps its SSH transport.
-window.hotspot = location.protocol === 'https:' ? (() => {
+window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || location.protocol === 'https:') ? (() => {
   const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', {fatal:true})
   const bytes = value => encoder.encode(value).length
   const delay = ms => new Promise(resolve => setTimeout(resolve,ms))

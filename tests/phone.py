@@ -13,7 +13,7 @@ url = re.search(r'QforMiFi Web: (https://[^\s]+/)', output)[1]
 pin = re.search(r'Certificate SHA-256: ([0-9A-F:]+)', output)[1]
 client = https.Client(url, pin)
 call = client.request
-assert b'/device.js' in call('/')
+assert b'<html data-hotspot' in call('/')
 call('status', expected=403)
 client.login(re.search(rb'QforMiFi Web password [^\n]*: ([a-f0-9]{32})', output.encode())[1])
 assert b'model=t9\n' in call('status')

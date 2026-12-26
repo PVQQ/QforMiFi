@@ -93,6 +93,7 @@ const words = {
   home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
   logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
+  httpTip: ['HTTP is unencrypted. Sign in only on trusted Wi-Fi.', 'HTTP 明文传输，请仅在可信 Wi-Fi 登录。'],
   loginTip: ['Use the QforMiFi password issued at setup. You can change it in Tools.', '使用安装时生成的 QforMiFi 密码。登录后可在工具中修改。'],
   password: ['Management password','管理密码'], change: ['Change password','修改管理密码'],
   new: ['New password','新密码'], repeat: ['Confirm password','再次输入密码'],
@@ -384,6 +385,7 @@ function render() {
   for (const b of $all('[data-t]')) b.textContent = t(b.dataset.t)
   set('local',t(hot?'wifi':'local'))
   for (const k of ['refresh','logout']) $(k).setAttribute('aria-label',t(k))
+  if (hot && location.protocol==='http:') document.querySelector('[data-t="loginTip"]').textContent = t('httpTip')
   $('logout').hidden = !hot || !signed
   $('login').hidden = signed || !hot
   $('login').querySelector('button').disabled = busy

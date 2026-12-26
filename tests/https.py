@@ -1,4 +1,4 @@
-"""Exercise the native HTTPS server with a private loopback-only fake hotspot."""
+"""Exercise HTTP and HTTPS on the native server with a private loopback-only fake hotspot."""
 
 import argparse
 import hashlib
@@ -20,7 +20,7 @@ HOST = '127.0.0.1'
 API = r"""#!/bin/sh
 set -eu
 case "$1" in
-    status) printf 'model=t9\nversion=v1.4.0\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
+    status) printf 'model=t9\nversion=v1.4.1\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
     stats) printf 'rxRate=100\nbattery=unknown\ncharging=0\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     rules) cat rules ;;
@@ -60,6 +60,10 @@ class Client:
     def __init__(self, url, fingerprint):
         self.origin = url.rstrip('/')
         self.port = urlsplit(url).port
+        self.context = None
+        if fingerprint is None:
+            assert 8080 <= self.port <= 8089 and url == f'http://{HOST}:{self.port}/'
+            return
         assert 8443 <= self.port <= 8452 and url == f'https://{HOST}:{self.port}/'
         cert = ssl.get_server_certificate((HOST, self.port), timeout=5)
         digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).digest()
@@ -78,7 +82,8 @@ class Client:
                 fields.pop(key)
             else:
                 fields[key] = value
-        conn = http.client.HTTPSConnection(HOST, self.port, context=self.context, timeout=15)
+        conn = (http.client.HTTPSConnection(HOST, self.port, context=self.context, timeout=15)
+                if self.context else http.client.HTTPConnection(HOST, self.port, timeout=15))
         try:
             conn.request('GET' if static else 'POST', name if static else '/ctl/' + name,
                          body, fields)
@@ -111,15 +116,19 @@ class Client:
 
 def exercise(client, run, password, snapshot):
     call = client.request
-    assert b'/device.js' in call('/')
+    home = call('/')
+    assert b'data-hotspot' in home and b'<style>' in home and home.count(b'<script>') == 2
+    assert b'<script src' not in home and b'rel="stylesheet"' not in home
     for path in ('/app.js', '/style.css', '/device.js'):
-        assert call(path)
+        assert not call(path, expected=404)
     assert not call('/.web.auth', expected=404)
     call('/', headers={'Host': 'localhost'}, expected=400)
     call('status', expected=403)
     call('save', b'ignored', 403)
     assert not (run / 'saved').exists()
     client.login(password)
+    other = ('http://' if client.context else 'https://') + urlsplit(client.origin).netloc
+    call('status', headers={'Origin': other}, expected=400)
     for headers in ({'Host': 'localhost'}, {'Origin': 'https://localhost'}, {'Origin': None},
                     {'Content-Type': 'text/plain'}, {'X-QforMiFi-Token': None}):
         call('status', headers=headers, expected=400)
@@ -179,28 +188,26 @@ def browser_test(origin, password, run):
         mobile = browser.new_page(ignore_https_errors=True, viewport={'width': 360, 'height': 760})
         errors = []
         mobile.on('pageerror', lambda e: errors.append(str(e)))
+        requests = []
+        mobile.on('request', lambda req: requests.append(req.url))
         mobile.goto(origin + '/')
+        assert not any(url.endswith(('.js', '.css')) for url in requests)
+        assert mobile.locator('.logo').evaluate("el => el.getBoundingClientRect().width <= 40")
+        assert mobile.evaluate("getComputedStyle(document.body).margin === '0px'")
+        assert mobile.evaluate("Array.from(document.querySelectorAll('svg')).every(el => el.hasAttribute('width') && el.hasAttribute('height'))")
+        if origin.startswith('http:'):
+            assert 'unencrypted' in mobile.locator('[data-t="loginTip"]').text_content()
         mobile.locator('#password').fill(password.decode())
         mobile.locator('#login button').click()
         mobile.locator('#home').wait_for(state='visible', timeout=12000)
         assert mobile.locator('#model').text_content() == 'Franklin T9'
-        assert mobile.locator('#version').text_content() == 'v1.4.0'
+        assert mobile.locator('#version').text_content() == 'v1.4.1'
         mobile.locator('#logout').click()
         mobile.locator('#login').wait_for(state='visible')
         assert not errors, errors
         mobile.close()
         page = browser.new_page(ignore_https_errors=True)
-        # Only the shipped adapter is under test. Keep the UI's own polling
-        # out of this session and restrict browser requests to the test server.
-        def route(req):
-            if not req.request.url.startswith(origin + '/'):
-                req.abort()
-            elif req.request.url == origin + '/app.js':
-                req.fulfill(content_type='text/javascript', body='')
-            else:
-                req.continue_()
-
-        page.route('**/*', route)
+        # A separate anonymous page exercises the adapter directly.
         page.goto(origin + '/')
         page.evaluate(r"""async password => {
           const request = window.hotspot.request
@@ -224,6 +231,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--browser', action='store_true')
     args = parser.parse_args()
+    for plaintext in (False, True):
+        exercise_mode(args, plaintext)
+
+
+def exercise_mode(args, plaintext):
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory).resolve()
         run = base / 'run'
@@ -237,12 +249,15 @@ def main():
         identity = subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10)
         assert subprocess.check_output([BINARY, 'identity', HOST], cwd=base, timeout=10) == identity
         assert all(p.stat().st_mode & 0o077 == 0 for p in base.glob('.web.*'))
+        if plaintext:
+            (base / '.web.http').touch(mode=0o600)
+            (base / '.web.identity').unlink()
         proc = subprocess.Popen([BINARY, 'serve', HOST, 'lo', run], cwd=base)
         try:
             url = run / 'web.url'
             wait_for(lambda: proc.poll() is not None or (url.exists() and url.stat().st_size))
             assert proc.poll() is None, 'HTTPS server exited before startup'
-            client = Client(url.read_text().strip(), identity.decode().split()[-1])
+            client = Client(url.read_text().strip(), None if plaintext else identity.decode().split()[-1])
             changed = exercise(client, run, password, snapshot)
             if args.browser:
                 browser_test(client.origin, changed, run)
@@ -260,7 +275,7 @@ def main():
                 proc.wait()
                 raise
         assert proc.returncode == 0 and not url.exists()
-    print('Native HTTPS tests passed' + (' with Chrome' if args.browser else ''))
+    print(('Native HTTP tests passed' if plaintext else 'Native HTTPS tests passed') + (' with Chrome' if args.browser else ''))
 
 
 if __name__ == '__main__':

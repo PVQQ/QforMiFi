@@ -6,7 +6,7 @@ QforMiFi routes traffic for devices connected to a Linux LTE hotspot. By default
 
 **Start with your access level.** With authorized root SSH or a local root shell, [check and install](#install). With web access only, see [sign-in and carrier unlocks](docs/access.md) or use a [downstream router](docs/hotspots.md#lte). A carrier unlock does not enable SSH.
 
-**Already installed?** Join the main Wi-Fi and open the [HTTPS dashboard](#manage-from-your-phone) printed by the installer. You can manage the hotspot without a computer or internet access.
+**Already installed?** Join the main Wi-Fi and open the [dashboard](#manage-from-your-phone) printed by the installer. You can manage the hotspot without a computer or internet access.
 
 ## Models and protocols
 
@@ -34,14 +34,14 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 ## Install
 
-**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
+**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
 
 **First installation** · Join the main Wi-Fi and check direct LTE access. All six models use `/data/qformifi` and `/run/qformifi`. To upgrade from v1.3.0 with settings intact, run `/data/qformifi/qformifi update` in a trusted hotspot shell and record the new Web password. If you updated from the older manager and missed the password, run `/data/qformifi/qformifi web reset`. For earlier layouts, use the original uninstaller first.
 
 ### Guided setup
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh
 sh install.sh --wizard
 ```
 
@@ -61,7 +61,7 @@ The estimate uses `MemAvailable` where possible and approximates it on older ker
 Skip this section if the wizard succeeded. Replace `t10` with your [model value](#models-and-protocols).
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -73,7 +73,7 @@ MIFI_ENGINE=ss sh install.sh --check
 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-After `preflight passed`, confirm the model, LAN and startup mode. In the same terminal, run the installer, paste the link and press Enter. Input is normally hidden. First installs require a link. On an existing install, pressing Enter alone keeps the current server. The link selects the installed client. `MIFI_ENGINE` only selects a preflight without a link.
+After `preflight passed`, confirm the model, LAN and startup mode. In the same terminal, run the installer, paste the link and press Enter. The terminal shows the pasted link. Use `--stdin` with a private file to avoid terminal echo. First installs require a link. On an existing install, pressing Enter alone keeps the current server. The link selects the installed client. `MIFI_ENGINE` only selects a preflight without a link.
 
 ```sh
 sh install.sh
@@ -91,12 +91,18 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 
 ## Manage from your phone
 
+**From v1.4.0** · Run `/data/qformifi/qformifi update` on the hotspot if it trusts the GitHub download certificate. Otherwise use a verified [offline archive](#offline-installation-and-rollback) for your installed client. Copy it to the hotspot, extract it in a fresh directory, then run `sh install.sh --local --keep` from the extracted folder. This preserves your server and rules without asking for the link. A hotspot without curl can use wget. If certificate verification fails, use a trusted computer to download and verify the archive.
+
+**HTTP on a trusted LAN** · To use HTTP, run `/data/qformifi/qformifi web http` on the hotspot. Open the printed address, typically `http://192.168.0.1:8080/`. Ports 8080–8089 are tried in order. The choice persists across reboots. HTTP sends passwords, sessions and node links in clear text, so keep guests off this network. Use `/data/qformifi/qformifi web https` to return to the default encrypted mode. Switching restarts the manager only and requires another sign-in.
+
+**Default HTTPS setup**
+
 1. **Keep the installation output private.** It gives you the HTTPS address, a random Web password and the certificate’s SHA-256 fingerprint. The password appears only when created. You can now disconnect the computer.
 2. Connect the phone to the hotspot’s **main Wi-Fi**. Open the exact address shown, for example `https://192.168.0.1:8443/`. The hotspot uses the first available port from 8443 to 8452. The factory dashboard keeps its own address and password.
 3. Each hotspot creates its own self-signed certificate. Before entering a password, compare its fingerprint with the installer output or `/data/qformifi/qformifi web status` over trusted SSH. If you cannot verify it, or it changes unexpectedly, stop and use the [SSH manager](#local-manager). A different LAN address generates a new certificate.
 4. Sign in with the **QforMiFi Web password** and change it under **Backup & security**. You can bookmark the page or use **Add to Home Screen** in Safari or Chrome if available. Save only the address. The interface works in English and Chinese, follows the system theme and loads directly from the hotspot.
 
-<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with traffic, server, battery and LTE information"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
+<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with traffic, server, battery and LTE information"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
 
 *Chrome previews with simulated data. The server address is masked.*
 
@@ -201,6 +207,7 @@ Prefix each command with `/data/qformifi/qformifi`.
 | `version` / `status` | Print the version or inspect the service, memory, firewall and recent messages. |
 | `check` | Check settings, lists, tools, routing and kernel support. |
 | `web status` / `web reset` | Show the address and fingerprint, or reset the password and start the manager. |
+| `web http` / `web https` | Switch the LAN dashboard protocol. Only one listener runs at a time. |
 | `web off` / `web on` | Disable or enable the manager independently. Upgrades and reboots keep the preference. |
 | `nodes list` | Show names, IDs, protocols, selection and failover preference without saved links. |
 | `log` | Show available boot and runtime logs. |
@@ -214,16 +221,16 @@ A failed update attempts to restore the previous files, service and startup stat
 
 ## Offline installation and rollback
 
-If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
+If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
 
 Before reverting to v1.3.0, save a backup and run `/data/qformifi/qformifi web off` on the hotspot. The older release has no on-device manager and cannot restore a server library.
 
-Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.4.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.4.1, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.4.0
+cd QforMiFi-v1.4.1
 ```
 
 Run the wizard or manual steps above. To reinstall a known good build with the same layout, verify its own archive and use its installer. Keep private copies of the settings and lists. A checksum detects damaged downloads but cannot independently authenticate the publisher.
@@ -250,7 +257,7 @@ sh package.sh
 
 The build script fetches the pinned [Xray-core v26.12.22 source](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349), tests this project's client in `xray/` and builds ARMv7 and x86-64 binaries. The release archive in `build/release` contains both compressed ARM clients. Use the release archive for offline installs.
 
-With native GCC installed, run `sh tools/build-web.sh native` and `python3 tests/https.py --browser` to exercise real HTTPS. Browser tests need Playwright and Chrome. Check the individual services with `sh tests/nodes.sh`, `sh tests/snapshot.sh`, `sh tests/insights.sh` and `sh tests/web-service.sh`.
+With native GCC installed, run `sh tools/build-web.sh native` and `python3 tests/https.py --browser` to exercise real HTTP and HTTPS. Browser tests need Playwright and Chrome. Check the individual services with `sh tests/nodes.sh`, `sh tests/snapshot.sh`, `sh tests/insights.sh` and `sh tests/web-service.sh`.
 
 Run `sh tests/unit.sh`, `sh tests/wizard.sh`, `sh tests/panel.sh`, `python3 tests/manager.py` and `python3 tests/hardware.py` without root. `python3 tests/browser.py` uses Playwright and Chrome with a simulated hotspot. Run `tests/network.sh` and `tests/xray-network.sh` only in separate disposable VMs. Both change networking and startup. The Shadowsocks suite also changes the root login and exercises the SSH manager.
 

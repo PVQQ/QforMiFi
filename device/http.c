@@ -1,4 +1,4 @@
-// One HTTPS request per unprivileged process. No file serving from the host FS.
+// One HTTP or HTTPS request per unprivileged process. No file serving from the host FS.
 #include "web.h"
 #include "assets.h"
 #include <mbedtls/ssl.h>
@@ -7,8 +7,19 @@
 #include <sys/prctl.h>
 
 static mbedtls_ssl_context tls;
+static int plain=-1;
+
+static int receive(byte *buf, size_t size) {
+    if (plain<0) return mbedtls_ssl_read(&tls,buf,size);
+    return (int)recv(plain,buf,size,0);
+}
+
 static void send_all(const void *buf, size_t n) {
     const byte *p=buf;
+    if (plain>=0) {
+        if (transfer(plain,(void *)p,n,true)) _exit(1);
+        return;
+    }
     while (n) {
         int k=mbedtls_ssl_write(&tls,p,n>4096?4096:n);
         if (k<=0) _exit(1);
@@ -23,13 +34,13 @@ static void reply(int code, const char *type, const void *body, size_t n) {
         "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
         "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
         "X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"
-        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; "
+        "Content-Security-Policy: default-src 'none'; script-src " SCRIPT_HASHES "; style-src " STYLE_HASH "; "
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",
         code,code==200?"OK":code==202?"Accepted":"Error",type,n);
     if (size<=0 || size>=(int)sizeof header) _exit(1);
     send_all(header,(size_t)size);
     send_all(body,n);
-    mbedtls_ssl_close_notify(&tls);
+    if (plain<0) mbedtls_ssl_close_notify(&tls);
     _exit(0);
 }
 static void invalid(void) { reply(400,"text/plain","invalid",7); }
@@ -38,7 +49,7 @@ static void handle(int ipc) {
     char head[MAX_HTTP+1]={0}, *end=NULL;
     int have=0;
     while (!end && have<MAX_HTTP) {
-        int got=mbedtls_ssl_read(&tls,(byte *)head+have,MAX_HTTP-have);
+        int got=receive((byte *)head+have,MAX_HTTP-have);
         if (got<=0) return;
         have+=got;
         end=strstr(head,"\r\n\r\n");
@@ -81,14 +92,13 @@ static void handle(int ipc) {
     if (!host || strcmp(host,authority)) invalid();
     if (!strcmp(head,"GET")) {
         if (!strcmp(path,"/")) reply(200,"text/html; charset=utf-8",index_html,sizeof index_html);
-        if (!strcmp(path,"/app.js")) reply(200,"text/javascript",app_js,sizeof app_js);
-        if (!strcmp(path,"/style.css")) reply(200,"text/css",style_css,sizeof style_css);
-        if (!strcmp(path,"/device.js")) reply(200,"text/javascript",device_js,sizeof device_js);
         reply(404,"text/plain","",0);
     }
+    const char *scheme=plain>=0?"http://":"https://";
+    size_t prefix_len=strlen(scheme);
     if (strcmp(head,"POST") || strncmp(path,"/ctl/",5) || !length || !*length ||
         strlen(length)>6 || strspn(length,"0123456789")!=strlen(length) ||
-        !origin || strncmp(origin,"https://",8) || strcmp(origin+8,authority) ||
+        !origin || strncmp(origin,scheme,prefix_len) || strcmp(origin+prefix_len,authority) ||
         !kind || strcmp(kind,"application/octet-stream") || !token) invalid();
     Request msg={0};
     if (strlen(path+5)>=sizeof msg.action || strlen(token)>SESSION_LEN) invalid();
@@ -101,7 +111,7 @@ static void handle(int ipc) {
     size_t pos=(size_t)(have-prefix);
     memcpy(data,head+prefix,pos);
     while (pos<msg.len) {
-        int got=mbedtls_ssl_read(&tls,data+pos,msg.len-pos);
+        int got=receive(data+pos,msg.len-pos);
         if (got<=0) return;
         pos+=got;
     }
@@ -122,6 +132,12 @@ void worker(int conn, int ipc, Identity *id) {
                          setgid(65534) || setuid(65534))) return;
     prctl(PR_SET_DUMPABLE,0,0,0,0);
     prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0);
+    if (!id) {
+        close(rng);
+        plain=conn;
+        handle(ipc);
+        return;
+    }
     mbedtls_x509_crt crt;
     mbedtls_x509_crt_init(&crt);
     mbedtls_pk_context key;

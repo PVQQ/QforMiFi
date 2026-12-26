@@ -73,6 +73,7 @@ esac
     env = dict(PATH=folder + ':' + os.environ['PATH'], TMPDIR=folder, TEST_DIR=folder,
                TEST_BOARD='R717', TEST_SYSV='no', LANG='C', MIFI_HOST='192.0.2.1')
     def run(answers=(), options=('--wizard',), success=True, stdin=None, expect=None, **overrides):
+        echoed = []
         archive.unlink(missing_ok=True)
         args.unlink(missing_ok=True)
         argv = shell + ['install.sh', *options]
@@ -103,10 +104,9 @@ esac
                     if out.endswith(b'> '):
                         assert answers, 'unexpected prompt'
                         reply = answers.pop(0)
-                        hidden = (reply.startswith(('ss://', 'vless://', 'bad-link', '\x03')) or
-                                  b'(hidden).' in out.splitlines()[-2])
-                        echo = bool(termios.tcgetattr(fd)[3] & termios.ECHO)
-                        assert echo != hidden, 'wrong terminal echo mode'
+                        assert termios.tcgetattr(fd)[3] & termios.ECHO, 'input must be visible'
+                        if reply.startswith(('ss://', 'vless://', 'bad-link')):
+                            echoed.append(reply)
                         os.write(fd, (reply + '\n').encode())
                 assert termios.tcgetattr(fd)[3] & termios.ECHO, 'terminal echo was not restored'
             finally:
@@ -114,7 +114,11 @@ esac
                 rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
             assert not answers, 'missing prompt'
         text = out.decode()
-        assert secret not in text and uid not in text, 'credentials in output'
+        report = text.replace('\r', '')
+        for value in echoed:
+            assert '> ' + value + '\n' in report, 'link was not echoed'
+            report = report.replace('> ' + value + '\n', '', 1)
+        assert secret not in report and uid not in report, 'installer reprinted credentials'
         if expect is not None:
             assert rc == expect, (rc, expect, text)
         else:
