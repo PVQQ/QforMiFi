@@ -63,13 +63,24 @@ with() {
         sed "s|^${pair%%=*}=.*|${pair%%=*}='${pair#*=}'|" "$tmp/base/settings.conf" >"$tmp/s"; mv "$tmp/s" "$tmp/base/settings.conf"
     done
 }
-for pair in PORT=443 PORT=65535 SERVER=node.example.com SERVER=2001:DB8::1 DNS=2606:4700:4700::1111 IPV6=proxy DEFAULT=proxy; do
+for pair in PORT=443 PORT=65535 SERVER=node.example.com SERVER=2001:DB8::1 DNS=2606:4700:4700::1111 IPV6=auto IPV6=block IPV6=proxy DEFAULT=proxy; do
     with "$pair"; is "$pair" "$(run 'load && echo fine')" fine
 done
-for pair in PORT=0 PORT=65536 PORT=x PORT= SERVER= PASSWORD= SERVER=1.2.3.999 SERVER=:::: SERVER=1:2 SERVER=::1/64 SERVER=a/b DNS= DNS=1.1.1 DNS=:::: DNS=1.1.1.1/8 DNS=one IPV6=x DEFAULT=x METHOD=A LAN=; do
+for pair in PORT=0 PORT=65536 PORT=x PORT= SERVER= PASSWORD= SERVER=1.2.3.999 SERVER=:::: SERVER=1:2 SERVER=::1/64 SERVER=a/b DNS= DNS=1.1.1 DNS=:::: DNS=1.1.1.1/8 DNS=one IPV6= IPV6=x DEFAULT=x METHOD=A LAN=; do
     with "$pair"; is "$pair" "$(run 'load && echo fine' | grep -c 'qformifi: ERROR')" 1
 done
 with PORT=00443; is 'PORT=00443' "$(run 'load; write_config 127.0.0.1; sed -n "s/.*server_port\":\([^,]*\),.*/\1/p" $run/config.json')" 443
+is 'default IPv6' "$(run 'load; echo "$IPV6"')" auto
+is 'no IPv6 listener without kernel support' "$(grep -c ::1 "$tmp/run/config.json")" 0
+is 'separate tunnel without routing lists' "$(run 'load; listener6=yes; write_config 127.0.0.1
+    grep -q ::1 "$run/config.json" && grep -q 2606:4700:4700::1111 "$run/probe6.json" &&
+    ! grep -q acl "$run/probe6.json" && echo ready')" ready
+path6() { run 'load; ip() { case "$2" in addr) echo " inet6 '"$1"' scope global" ;; route) echo "'"$2"'" ;; esac; }; path_ipv6'; }
+is 'ignore ULA' "$(path6 fd00::1/64 'default dev wan0')" ''
+is 'ignore tentative address' "$(path6 '2001:db8::1/64 tentative' 'default dev wan0')" ''
+is 'ignore LAN default' "$(path6 2001:db8::1/64 'default dev bridge0')" ''
+is 'ignore downlink failure' "$(path6 2001:db8::1/64 'default dev wan0 linkdown')" ''
+is 'ignore changing route lifetime' "$(path6 2001:db8::1/64 'default via fe80::1 dev wan0 expires 300sec')" '2001:db8::1/64 fe80::1 wan0'
 
 : >"$tmp/base/proxy.txt"
 entry() { echo "$1" >"$tmp/base/direct.txt"; run 'check_lists && echo fine'; }

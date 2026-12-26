@@ -3,7 +3,7 @@
 # MIFI_MODEL, MIFI_HOST, MIFI_LAN and MIFI_BOOT are optional overrides.
 # sh install.sh [--local] [--check | --keep | 'ss://...']
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.1.0
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.1.1
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;
@@ -141,6 +141,7 @@ if [ ! -d "$base" ]; then
     esac
 fi
 gzip -t sslocal.gz
+gzip -t probe6.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
 for f in direct.txt proxy.txt; do
     if [ -f $base/$f ]; then cp $base/$f $f; fi
@@ -205,7 +206,7 @@ put_back() {
     # A proxy that was just started needs a moment to write its number.
     sleep 2
     if [ "$(cat $pid 2>/dev/null)" != "$main" ]; then $base/qfort9 stop; fi
-    for f in model boot device.sh qformifi; do
+    for f in model boot device.sh qformifi probe6.gz LICENSE.musl; do
         [ -e "$old/base/$f" ] || rm -f "$base/$f"
     done
     cd "$old"/base && put || bad=1
@@ -325,8 +326,8 @@ main() {
             exit 0
         fi
     fi
-    gzip -t "$src/qfort9/sslocal.gz" || die "the files are damaged. Download them again."
-    for f in qfort9 qformifi device.sh settings.conf proxy.txt direct.txt sslocal.gz README.txt LICENSE.domain-list-community LICENSE.shadowsocks-rust; do
+    gzip -t "$src/qfort9/sslocal.gz" && gzip -t "$src/qfort9/probe6.gz" || die "the files are damaged. Download them again."
+    for f in qfort9 qformifi device.sh settings.conf proxy.txt direct.txt sslocal.gz probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community LICENSE.shadowsocks-rust; do
         cp "$src/qfort9/$f" "$tmp/qfort9/" || die "cannot copy $f"
     done
 

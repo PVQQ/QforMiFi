@@ -2,7 +2,7 @@
 
 [English](README.md) · [最新稳定版](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforMiFi（原 QforT9）为 Linux 随身热点上的客户端分流。默认只有 Spotify 通过 Shadowsocks，其他 IPv4 流量直连，阻止 IPv6 转发。热点自身的连接保持原样。
+QforMiFi（原 QforT9）为 Linux 随身热点上的客户端分流。默认只有 Spotify 通过 Shadowsocks，其他 IPv4 流量直连。新安装会自动检测 IPv6，直连和代理都可用时，IPv6 也按相同规则分流。热点自身的连接保持原样。
 
 [六款机型的 Wi-Fi、网页密码、重置与运营商解锁](docs/access.zh-CN.md) · [机型选择、版本与恢复](docs/hotspots.zh-CN.md)
 
@@ -21,7 +21,7 @@ QforMiFi（原 QforT9）为 Linux 随身热点上的客户端分流。默认只�
 
 - 在自己管理的热点上确认已有 root SSH 或本机 root Shell。网页管理密码不能用于安装。只有网页权限时可用[下游路由器方案](docs/hotspots.zh-CN.md#lte)。
 - 在服务器开启原生 Shadowsocks 的 TCP 和 UDP，复制 `ss://` 链接。新建服务器建议使用 `chacha20-ietf-poly1305`。
-- 设备需支持 ARMv7、BusyBox、dnsmasq、iptables、ip6tables、TPROXY 和策略路由。请预留路由表 233、标记 `0x1000000`、优先级 100 和端口 60053、60054、60080。运行期间 QforMiFi 独占路由表 233。
+- 设备需支持 ARMv7、BusyBox、dnsmasq、iptables、ip6tables、TPROXY 和策略路由。请预留路由表 233、标记 `0x1000000`、优先级 100 和端口 60053、60054、60055、60080。运行期间 QforMiFi 独占路由表 233。
 - 在热点上运行 `df -h /data /run /` 和 `free`。首次安装在 /data 至少预留 5 MiB，压缩后的程序约占 4.35 MiB。根分区需要空间写入启动脚本，/run 需要内存存放解压后的程序和更新备份。内存较紧时优先从电脑安装。
 
 **测试范围**　自动化测试使用模拟热点、8,300 KiB 数据分区和 x86-64 代理程序，另用 QEMU 模拟 Cortex-A7，运行随包的 ARM 程序测试 TCP 和 UDP 隧道，再与固定版本的上游文件逐字节比对。具体固件版本、最低内存和持续吞吐量仍需实机验证。
@@ -60,8 +60,9 @@ sh install.sh
 |---|---|
 | `DEFAULT='direct'` | 仅 `proxy.txt` 中的目标走代理。 |
 | `DEFAULT='proxy'` | 除 `direct.txt` 和本地例外外，默认走代理。 |
-| `IPV6='block'` | 阻止 IPv6 转发，默认开启此选项。 |
-| `IPV6='proxy'` | IPv6 与 IPv4 使用相同的分流规则，服务器需具备 IPv6 连接。 |
+| `IPV6='auto'` | 六款机型新装时的默认值。检测通过后启用 IPv6 分流，否则阻止转发。 |
+| `IPV6='block'` | 始终阻止 IPv6 转发。 |
+| `IPV6='proxy'` | 跳过自动检测，IPv6 按 IPv4 规则分流。热点和服务器都需支持 IPv6。 |
 | `DNS='1.1.1.1'` | 代理域名使用的 DNS，通过服务器访问。 |
 | `LAN='bridge0'` | 主 Wi-Fi 的局域网接口，安装时选定。 |
 
@@ -76,6 +77,23 @@ example.org
 
 安装器从链接读取 SERVER、PORT、METHOD 和 PASSWORD。可识别 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305`（兼容名称 `chacha20-poly1305`）、`2022-blake3-aes-128-gcm`、`2022-blake3-aes-256-gcm` 和 `2022-blake3-chacha20-poly1305`。请使用符合相应方法要求的密钥。不支持插件和附加传输层。
 
+### IPv6 自动检测
+
+**升级会保留原有模式。** 升级后想启用自动检测，请在 `/data/qfort9/settings.conf` 中把原来的设置改成 `IPV6='auto'`，再在热点上运行以下命令。
+
+```sh
+/data/qfort9/qformifi check &&
+/data/qfort9/qformifi restart &&
+/data/qfort9/qformifi status
+```
+
+- `IPv6 auto -> block` 是启动时的状态。IPv4 继续分流。启用 IPv6 需要内核支持 IPv6 TPROXY 和策略路由，局域网接口有公网 IPv6 地址，且系统有 IPv6 默认路由。
+- `IPv6 auto -> proxy` 表示检测通过。IPv6 按名单和 `DEFAULT` 决定直连或代理，防火墙阻止流量经 `FORWARD` 绕过分流。后续检测失败会退回 `block`，重试通过后自动恢复分流。
+
+满足条件时，热点约每分钟用 TCP 和 UDP 向 Cloudflare 的 `[2606:4700:4700::1111]:53` 查询 `one.one.one.one` 的 A 记录。先测直连，再通过 `127.0.0.1:60055` 上的临时 Shadowsocks 隧道测试当前节点的 IPv6 出口。探测只查询这个固定域名，不发送用户访问的域名。若网络拦截这些查询，即使部分 IPv6 网站可用，也可能保持 `block`。选用固定模式可关闭探测。
+
+客户端仍通过热点的 IPv4 DNS 服务查询 A 和 AAAA 记录。防火墙会拒绝客户端经 IPv6 发往 53 端口的普通 DNS 请求。
+
 ## 热点上的命令
 
 在下列命令前加 `/data/qfort9/qformifi`，例如 `/data/qfort9/qformifi status`。
@@ -87,7 +105,7 @@ example.org
 | `log` | 查看现有启动日志和运行日志。 |
 | `restart` | 重启并应用修改。 |
 | `stop` / `start` | 临时恢复直连，直到下次启动或重启设备。用 start 可立即恢复分流。 |
-| `update` | 下载并校验最新稳定版的 QforMiFi 包，保留机型、服务器配置和名单。若稳定版仍为 v1.0.0，请用完整目录重新安装。 |
+| `update` | 下载并校验最新稳定版，保留机型、配置和名单。 |
 | `uninstall` | 停止分流，取消开机自启。程序文件和密码仍保留在设备上。 |
 | `purge` | 输入 `DELETE` 确认后删除整个 /data/qfort9 目录，包括配置和自行添加的文件。 |
 
@@ -95,15 +113,15 @@ example.org
 
 ## 离线安装与回退
 
-从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.1.0 为例，发行时下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。若发行页只有 v1.0.0，多机型请使用上面的仓库安装步骤。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
+从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.1.1 为例，下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.1.0
+cd QforMiFi-v1.1.1
 ```
 
-在解压目录按上文选机型、预检并安装。回退时按旧版手册选包，必要时恢复相应备份。新包保留一份同内容的 `QforT9.tar.gz`，供旧更新器使用。校验能发现下载损坏，无法独立证明发布者身份。
+在解压目录按上文选机型、预检并安装。回退至 v1.1.0 或更早版本前，若使用 `auto`，请先在 `settings.conf` 中改成 `IPV6='block'`。旧安装器会保留配置，但无法识别 `auto`。回退时按旧版手册选包，必要时恢复相应备份。新包保留一份同内容的 `QforT9.tar.gz`，供旧更新器使用。校验能发现下载损坏，无法独立证明发布者身份。
 
 ## 常见问题
 
@@ -115,10 +133,12 @@ cd QforMiFi-v1.1.0
 
 ## 构建与测试
 
-在 Linux 上运行 `sh build.sh` 从固定的上游版本重新生成 ARM 压缩包。运行 `sh package.sh` 将发行文件写入 `build/release`。普通用户可运行 `tests/unit.sh`。网络测试 `tests/network.sh` 会更改 root 登录设置、启动文件和网络配置，请只在可销毁的虚拟机中按脚本说明执行。
+在 Linux 的仓库根目录运行 `sh build.sh`，从固定的上游版本重新生成 ARM 客户端压缩包。若要从 `tools/probe6.c` 重建 IPv6 探测程序，请在 Ubuntu 24.04 上准备 `gcc-arm-linux-gnueabihf`、`make`、`curl`、`sha256sum`、`tar` 和 `gzip`，运行 `sh tools/build-probe6.sh`。脚本会校验 musl 1.2.6 并静态编译，生成 `build/probe6.gz`。热点上无需安装编译器。
+
+运行 `sh package.sh` 将发行文件写入 `build/release`。普通用户可运行 `tests/unit.sh`。网络测试 `tests/network.sh` 会更改 root 登录设置、启动文件和网络配置，请只在可销毁的虚拟机中按脚本说明执行。
 
 发布时同步更新主程序、安装脚本和发行说明中的版本号。在通过测试的 main 提交上推送对应版本标签，或从 main 手动运行 Release。发布流程会检查该提交的推送测试是否通过。
 
 ## 许可
 
-项目使用 [MIT 许可证](LICENSE)。随包提供 [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 和 [domain-list-community](https://github.com/v2fly/domain-list-community) 的 Spotify 域名列表。两份上游许可证均保留在 `qfort9/` 中。
+项目使用 [MIT 许可证](LICENSE)。随包提供 [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 和 [domain-list-community](https://github.com/v2fly/domain-list-community) 的 Spotify 域名列表。IPv6 探测程序静态链接 musl。上游许可证保留在 `qfort9/` 中。

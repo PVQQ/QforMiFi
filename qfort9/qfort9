@@ -14,7 +14,8 @@ base=${T9_BASE:-/data/qfort9}
 run=${T9_RUN:-/run/qfort9}
 init=/etc/init.d/qfort9
 
-version=v1.1.0
+version=v1.1.1
+auto_interval=60
 port=60080          # sslocal, transparent proxy
 dns_port=60053      # DNS for clients
 help_port=60054     # DNS between dnsmasq and sslocal
@@ -46,7 +47,7 @@ load() {
     case "$PORT" in ''|*[!0-9]*|??????*) die "PORT must be 1 to 65535";; esac
     [ "$PORT" -le 65535 ] || die "PORT must be 1 to 65535"
     case "$DEFAULT" in proxy|direct) ;; *) die "DEFAULT must be proxy or direct";; esac
-    case "$IPV6" in block|proxy) ;; *) die "IPV6 must be block or proxy";; esac
+    case "$IPV6" in auto|block|proxy) ;; *) die "IPV6 must be auto, block or proxy";; esac
     case "$SERVER" in
         *:*) valid "$SERVER" ;;
         *[!A-Za-z0-9.-]*) false ;;
@@ -167,7 +168,22 @@ write_config() {
     fi
 
     v6=
-    [ "$IPV6" = block ] || v6='{"protocol":"redir","local_address":"::1","local_port":'$port',"tcp_redir":"tproxy","udp_redir":"tproxy"},'
+    if [ "$IPV6" = proxy ] || [ "${listener6:-}" = yes ]; then
+        v6='{"protocol":"redir","local_address":"::1","local_port":'$port',"tcp_redir":"tproxy","udp_redir":"tproxy"},'
+    fi
+    # The reachability test always uses the server, even with DEFAULT=direct.
+    # Keep the password in a private file and out of process listings.
+    if [ "${listener6:-}" = yes ]; then
+        cat >"$run/probe6.json" <<EOF
+{
+ "locals":[{"protocol":"tunnel","local_address":"127.0.0.1","local_port":60055,
+            "forward_address":"2606:4700:4700::1111","forward_port":53}],
+ "server":"$SERVER","server_port":$PORT,
+ "password":"$(json "$PASSWORD")","method":"$METHOD",
+ "mode":"tcp_and_udp","timeout":5,"runtime":{"mode":"single_thread"}
+}
+EOF
+    fi
     cat >"$run/config.json" <<EOF
 {
  "locals":[
@@ -333,7 +349,14 @@ fw_up() {
     # moment, so leave good rules alone.
     fw=0
     fw4_ok || fw4_up || fw=1
-    fw6_ok || fw6_up || fw=1
+    if ! fw6_ok && ! fw6_up; then
+        if [ "$IPV6" = auto ] && [ "$mode6" = proxy ]; then
+            mode6=block reason6='IPv6 policy routing or TPROXY unavailable'
+            fw6_up || fw=1
+        else
+            fw=1
+        fi
+    fi
     return $fw
 }
 
@@ -349,10 +372,17 @@ fw4_up() {
 
 fw6_up() {
     # Devices use only IPv4 DNS. Refusing DNS over IPv6 makes them switch at once.
+    # Auto keeps the FORWARD guard even when proxying. Redirected traffic
+    # enters INPUT, while packets that miss a hook cannot bypass the proxy.
+    if [ "$IPV6" = auto ]; then
+        repair ip6tables filter FORWARD T9_NOV6 || return 1
+        drop ip6tables filter FORWARD -i "$LAN" -j T9_V6DNS
+    fi
     repair ip6tables filter INPUT T9_V6DNS || return 1
-    if [ "$IPV6" = proxy ]; then
+    if [ "$IPV6" = proxy ] || [ "${mode6:-}" = proxy ]; then
         route_up -6 ::/0 || return 1
         repair ip6tables mangle PREROUTING T9_PROXY || return 1
+        [ "$IPV6" != auto ] || { routed -6; return; }
         hook ip6tables filter FORWARD T9_V6DNS || return 1
         drop ip6tables filter FORWARD -i "$LAN" -j T9_NOV6
         unchain ip6tables filter T9_NOV6
@@ -417,7 +447,12 @@ fw4_ok() {
 fw6_ok() {
     has ip6tables filter INPUT T9_V6DNS || return 1
     # Rules of the other mode would get in the way.
-    if [ "$IPV6" = proxy ]; then
+    if [ "$IPV6" = auto ] && auto_proxy; then
+        has ip6tables filter FORWARD T9_NOV6 &&
+        lacks ip6tables filter FORWARD T9_V6DNS &&
+        has ip6tables mangle PREROUTING T9_PROXY &&
+        routed -6
+    elif [ "$IPV6" = proxy ]; then
         has ip6tables filter FORWARD T9_V6DNS &&
         has ip6tables mangle PREROUTING T9_PROXY &&
         lacks ip6tables filter FORWARD T9_NOV6 &&
@@ -482,6 +517,101 @@ prepare() {
     fi
 }
 
+# ---------- automatic IPv6 ----------
+
+# The supervisor uses its pending decision. Other commands only see the
+# last mode committed after the corresponding firewall check succeeded.
+auto_proxy() {
+    if [ -n "${mode6:-}" ]; then [ "$mode6" = proxy ]; return; fi
+    grep -q '^proxy ' "$run/ipv6.state" 2>/dev/null
+}
+
+init6() {
+    listener6=no mode6=block reason6='IPv6 TPROXY unavailable'
+    probe_pid='' next6=0 path6='' reported6=''
+    forget ipv6.state
+    fw6_up || say "could not set initial IPv6 guard"
+    ip -6 addr show dev lo 2>/dev/null | grep -q 'inet6 ::1/' || return
+    (test_chain ip6tables mangle T9_PROXY) 2>/dev/null || return
+    if gzip -dc "$base/probe6.gz" >"$run/probe6.new" &&
+        chmod 700 "$run/probe6.new" && "$run/probe6.new" --self-test &&
+        mv "$run/probe6.new" "$run/probe6"; then
+        listener6=yes reason6=checking
+    else
+        reason6='probe unavailable'
+        forget probe6.new probe6
+    fi
+}
+
+cancel6() {
+    [ -n "$probe_pid" ] || return 0
+    if alive "$probe_pid"; then kill "$probe_pid" 2>/dev/null; fi
+    wait "$probe_pid" 2>/dev/null
+    probe_pid=''
+    forget probe6.pid
+}
+
+# Ignore link-local, ULA and tentative addresses, and route lifetimes that
+# change every second. A new LAN prefix or gateway invalidates a prior pass.
+path_ipv6() {
+    addr6=$(ip -6 addr show dev "$LAN" 2>/dev/null | awk '
+        $1=="inet6" && $2~/^[23][[:xdigit:]]+:/ && !/tentative|dadfailed|deprecated/ {print $2; exit}')
+    [ -n "$addr6" ] || return
+    ip -6 route show 2>/dev/null | awk -v lan="$LAN" -v addr="$addr6" '
+        ($1=="default" || $1=="::/0") && !/linkdown/ {
+            via=""
+            for (i=2;i<NF;i++) {
+                if ($i=="via") via=$(i+1)
+                if ($i=="dev" && $(i+1)!=lan && $(i+1)!="lo") {print addr,via,$(i+1); exit}
+            }
+        }'
+}
+
+# The probe runs independently so an unresponsive network never holds up
+# firewall repair, DNS, or the IPv4 service. Only one probe may be in flight.
+detect6() {
+    [ "$listener6" = yes ] || return
+    current6=''
+    if [ -n "$now" ]; then current6=$(path_ipv6); fi
+    if [ "$current6" != "$path6" ] || [ -z "$current6" ]; then
+        cancel6
+        path6=$current6 mode6=block next6=0 reason6=checking
+        if [ -z "$current6" ]; then reason6='no global LAN IPv6 or default route'; return; fi
+    fi
+    if [ -n "$probe_pid" ]; then
+        if alive "$probe_pid"; then return; fi
+        wait "$probe_pid" 2>/dev/null
+        result=$?
+        probe_pid='' mode6=block
+        forget probe6.pid
+        case "$result" in
+            0) mode6=proxy reason6='TCP and UDP passed' ;;
+            2) reason6='carrier probe failed' ;;
+            3) reason6='server probe failed' ;;
+            *) reason6='probe failed or timed out' ;;
+        esac
+    fi
+    read -r uptime _ </proc/uptime
+    tick=${uptime%%.*}
+    if [ "$tick" -ge "$next6" ]; then
+        "$run/probe6" "$run/sslocal" "$run/probe6.json" >/dev/null 2>&1 &
+        probe_pid=$!
+        echo "$probe_pid" >"$run/probe6.pid"
+        next6=$((tick+auto_interval))
+    fi
+}
+
+report6() {
+    [ "$reported6" != "$mode6 $reason6" ] || return
+    if fw6_ok && echo "$mode6 $reason6" >"$run/ipv6.state.new" &&
+        mv "$run/ipv6.state.new" "$run/ipv6.state"; then
+        reported6="$mode6 $reason6"
+        say "IPv6 auto: $mode6 ($reason6)"
+    else
+        good=''
+    fi
+}
+
 # Keep the proxy and its rules in place until we are stopped.
 main() {
     p=$(pid_of main)
@@ -490,22 +620,29 @@ main() {
     load
     echo "$LAN" >"$run/lan"
     ss='' dm='' lan='' waiting='' good='' nap=''
-    trap 'kill $ss $dm $nap 2>/dev/null; exit 0' TERM INT
+    probe_pid='' listener6=no
+    trap 'cancel6; kill $ss $dm $nap 2>/dev/null; exit 0' TERM INT
     trap '' HUP
+    if [ "$IPV6" = auto ]; then init6; fi
     while :; do
         pause=5
         now=$(lan_ip)
         if [ -n "$now" ]; then
             if [ "$now" != "$lan" ]; then
                 kill $ss $dm 2>/dev/null
-                wait $ss $dm 2>/dev/null
+                if [ -n "$ss$dm" ]; then wait $ss $dm 2>/dev/null; fi
                 ss='' dm=''
                 write_config "$now"
+            fi
+            if [ "$IPV6" = auto ]; then
+                before6=$mode6
+                detect6
+                [ "$before6" = "$mode6" ] || good=''
             fi
             seen=$(glance)
             if [ "$seen" != "$good" ]; then
                 if fw_ok; then good=$seen
-                elif fw_up; then say "firewall rules set"
+                elif fw_up; then good=''; say "firewall rules set"
                 else say "could not set every firewall rule, trying again"; fi
             fi
             if ! alive "$dm"; then
@@ -514,11 +651,33 @@ main() {
             fi
             if ! alive "$ss"; then
                 [ -z "$ss" ] || say "sslocal stopped, starting it again"
+                previous=$ss
                 "$run/sslocal" -c "$run/config.json" &
                 ss=$!
                 echo $ss >"$run/sslocal.pid"
+                # A firmware can have the iptables target but lack working
+                # IPv6 sockets. Retry once without the optional listener.
+                if [ -z "$previous" ] && [ "$listener6" = yes ]; then
+                    sleep 1
+                    if ! alive "$ss"; then
+                        cancel6
+                        listener6=no mode6=block reason6='IPv6 listener unavailable' good=''
+                        fw6_up
+                        write_config "$now"
+                        "$run/sslocal" -c "$run/config.json" &
+                        ss=$!
+                        echo $ss >"$run/sslocal.pid"
+                    fi
+                fi
             fi
+            if [ "$IPV6" = auto ]; then report6; fi
         else
+            if [ "$IPV6" = auto ]; then
+                detect6
+                fw6_ok || fw6_up
+                report6
+                good=''
+            fi
             [ -n "$waiting" ] || say "waiting for $LAN to get an address"
             waiting=1 pause=1
         fi
@@ -545,7 +704,8 @@ launch() {
     fi
     [ "$1" != boot ] || return 0
     n=0
-    until alive "$(pid_of sslocal)" && alive "$(pid_of dnsmasq)" && fw_ok; do
+    until alive "$(pid_of sslocal)" && alive "$(pid_of dnsmasq)" &&
+        { [ "$IPV6" != auto ] || [ -s "$run/ipv6.state" ]; } && fw_ok; do
         n=$((n+1))
         [ $n -lt 25 ] || { say "did not start. Last messages:"; tail -n 15 "$run/log"; return 1; }
         sleep 1
@@ -579,7 +739,7 @@ boot() {
 
 # Stop the programs but leave the rules, so traffic waits instead of going direct.
 halt() {
-    for n in main sslocal dnsmasq; do
+    for n in main probe6 sslocal dnsmasq; do
         p=$(pid_of $n)
         alive "$p" || continue
         kill "$p"
@@ -587,7 +747,7 @@ halt() {
         while alive "$p" && [ $i -lt 8 ]; do sleep 1; i=$((i+1)); done
         if alive "$p"; then kill -9 "$p"; fi
     done
-    forget main.pid sslocal.pid dnsmasq.pid config.json
+    forget main.pid sslocal.pid dnsmasq.pid config.json probe6.pid probe6.json ipv6.state ipv6.state.new
 }
 
 stop() {
@@ -627,7 +787,12 @@ status() {
         load
         if fw_ok; then echo "firewall: set"; else echo "firewall: not set"; fi
         echo "LAN:      $LAN"
-        echo "default:  $DEFAULT, IPv6 $IPV6"
+        if [ "$IPV6" = auto ] && running && [ -s "$run/ipv6.state" ]; then
+            read -r active6 detail6 <"$run/ipv6.state"
+            echo "default:  $DEFAULT, IPv6 auto -> $active6 ($detail6)"
+        else
+            echo "default:  $DEFAULT, IPv6 $IPV6"
+        fi
     fi
     free 2>/dev/null | awk '/^Mem/ {print "free RAM: " int($4/1024) " MB"}'
     [ ! -s "$run/log" ] || { echo "last messages:"; tail -n 8 "$run/log"; }
@@ -701,7 +866,7 @@ check() {
     if [ ! -s "$run/lan" ] && ! running; then
         for v in '-4 0.0.0.0/0' '-6 ::/0'; do
             set -- $v
-            if [ "$1" = -6 ] && [ "$IPV6" = block ]; then continue; fi
+            if [ "$1" = -6 ] && [ "$IPV6" != proxy ]; then continue; fi
             test_route "$1" "$2" || { say "ip $1: no policy routing"; bad=1; }
         done
     fi
@@ -764,7 +929,7 @@ EOF
 uninstall() {
     no_boot
     stop
-    forget sslocal sslocal.new sslocal.sum rules.acl dnsmasq.conf log boot.log lan \
+    forget sslocal sslocal.new sslocal.sum probe6 probe6.new rules.acl dnsmasq.conf log boot.log lan \
         iptables.T9_PROXY iptables.T9_DNS ip6tables.T9_PROXY ip6tables.T9_V6DNS ip6tables.T9_NOV6
     say "removed from startup. Your settings are still in $base."
 }

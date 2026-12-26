@@ -3,7 +3,7 @@
 # It changes /data, /etc/init.d and root's password and shell, so run it only on
 # a machine you can throw away, as root:  THROWAWAY=yes tests/network.sh
 #
-# Needs: busybox dnsmasq dropbear-bin openssh-client iproute2 iptables python3-dnslib curl git
+# Needs: busybox dnsmasq dropbear-bin openssh-client iproute2 iptables python3-dnslib curl git gcc
 # SS is a folder with sslocal and ssserver for this machine. It is filled if missing.
 
 [ "$THROWAWAY" = yes ] && [ "$(id -u)" = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
@@ -32,7 +32,7 @@ ip -n t9 link add bridge0 type bridge; ip -n t9 link set bridge0 up; ip -n t9 li
 address t9 bridge0 192.168.0.1/24 2001:db8:a::1/64; address dev eth0 192.168.0.50/24 2001:db8:a::50/64
 address t9 rmnet0 $t9/24 $t96/64; address net t9 10.64.0.1/24 2001:db8:b::1/64
 address net srv 198.51.100.1/24 2001:db8:c::1/64; address srv eth0 $srv/24 $srv6/64
-address net lo 1.1.1.1/32 203.0.113.90/32
+address net lo 1.1.1.1/32 203.0.113.90/32 2606:4700:4700::1111/128
 for i in 80 81 82 83; do address net lo 203.0.113.$i/32 2001:db8:3::$i/128; done
 gateway dev 192.168.0.1 2001:db8:a::1; gateway t9 10.64.0.1 2001:db8:b::1; gateway srv 198.51.100.1 2001:db8:c::1
 ip -n net -6 route add 2001:db8:a::/64 via 2001:db8:b::2
@@ -65,9 +65,12 @@ starts_at_boot() { ls /etc/rc*.d/S*qfort9 2>/dev/null | wc -l; }
 # Wait until a command prints the wanted text, for up to SECONDS.
 soon() { for _ in $(seq "$3"); do got=$("${@:4}"); [ "$got" != "$2" ] || break; sleep 1; done; is "$1" "$got" "$2"; }
 
-# The package with the build of sslocal for this machine
+# Use native executables and a shorter interval for periodic rechecks.
 mkdir -p /data "$tmp/web"; cp -R "$repo" "$tmp/pack"; pack=$tmp/pack; rm -rf "$pack/.git" "$pack/build"
 gzip -9c "$SS/sslocal" >"$pack/qfort9/sslocal.gz"
+cc -std=c99 -O2 -Wall -Wextra -Werror "$repo/tools/probe6.c" -o "$tmp/probe6" || exit 1
+gzip -9c "$tmp/probe6" >"$pack/qfort9/probe6.gz" || exit 1
+sed -i 's/^auto_interval=60/auto_interval=5/' "$pack/qfort9/qfort9"
 mount -t tmpfs -o size=8300k data /data       # the T9 has 8.1 MB
 
 # Run the shipped ARM executable in user-mode emulation. Forward TCP and
@@ -112,6 +115,57 @@ on_t9 ip route add unreachable default table 233
 q install >/dev/null; is 'refuse an occupied table with no rule' $? 1
 is 'preserve the existing route' "$(on_t9 ip route show table 233 | grep -c unreachable)" 1
 on_t9 ip route del unreachable default table 233
+
+part 'automatic IPv6 with a dual-stack carrier and Shadowsocks server'
+mode6() { awk 'NR == 1 {print $1}' "$run/ipv6.state" 2>/dev/null; }
+q start || exit 1
+soon 'both paths are usable' proxy 20 mode6
+is 'status shows the detected mode' "$(q status | grep -Fc 'IPv6 auto -> proxy')" 1
+for protocol in tcp udp; do
+    exits=$(grep "^$protocol " "$tmp/dns.log.v6" | cut -d' ' -f2 | sort -u | paste -sd ' ')
+    is "$protocol probes arrived from both exits" "$exits" "$t96 $srv6"
+done
+dev dns www.direct.test AAAA >/dev/null
+for protocol in tcp udp; do
+    is "automatic IPv6, proxied $protocol" "$(dev "$protocol" 2001:db8:3::81)" "$srv6"
+    is "automatic IPv6, direct $protocol" "$(dev "$protocol" 2001:db8:3::80)" "$t96"
+done
+old=$(pid sslocal)
+kill -STOP "$(pid main)"
+on_t9 ip6tables -t mangle -D PREROUTING -i bridge0 -j T9_PROXY
+is 'removed the IPv6 TPROXY hook' $? 0
+is 'missing IPv6 TPROXY cannot leak TCP' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
+is 'missing IPv6 TPROXY cannot leak UDP' "$(dev udp 2001:db8:3::81)" 'failed ConnectionRefusedError'
+kill -CONT "$(pid main)"
+soon 'IPv6 forwarding is repaired' "$srv6" 15 dev tcp 2001:db8:3::81
+
+part 'automatic IPv6 tracks outages without restarting IPv4'
+check_fallback() {
+    soon "$1 triggers fallback" block 25 mode6
+    is 'status shows fallback' "$(q status | grep -Fc 'IPv6 auto -> block')" 1
+    is 'IPv4 still works' "$(dev tcp 203.0.113.81)" "$srv"
+    is 'same proxy during fallback' "$(pid sslocal)" "$old"
+}
+check_recovery() {
+    soon "$1 restores IPv6" proxy 25 mode6
+    is 'proxied IPv6 after recovery' "$(dev tcp 2001:db8:3::81)" "$srv6"
+    is 'same proxy after recovery' "$(pid sslocal)" "$old"
+}
+ip netns exec srv ip6tables -A OUTPUT -o eth0 -j REJECT || exit 1
+check_fallback 'server losing IPv6'
+is 'the direct path is still up' "$(ip netns exec t9 python3 net.py tcp 2001:db8:3::81)" "$t96"
+is 'TCP cannot bypass the server' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
+is 'UDP cannot bypass the server' "$(dev udp 2001:db8:3::81)" 'failed ConnectionRefusedError'
+ip netns exec srv ip6tables -D OUTPUT -o eth0 -j REJECT || exit 1
+check_recovery 'server recovery'
+ip netns exec srv ip6tables -A OUTPUT -p udp --dport 53 -j REJECT || exit 1
+check_fallback 'only UDP failing at the server'
+ip netns exec srv ip6tables -D OUTPUT -p udp --dport 53 -j REJECT || exit 1
+check_recovery 'server UDP recovery'
+ip -n t9 -6 route del default via 2001:db8:b::1 || exit 1
+check_fallback 'loss of the carrier IPv6 default route'
+ip -n t9 -6 route add default via 2001:db8:b::1 || exit 1
+check_recovery 'carrier recovery'
 
 for mode in block proxy; do
     part "everything through the server, IPv6: $mode"
@@ -310,6 +364,14 @@ from_computer() { ip netns exec dev python3 net.py answer "$1" "${2:-frk}" sh "$
 from_t9() { ip netns exec t9 setsid unshare -m busybox ash -c "busybox mount --bind $tmp/cpuinfo /proc/cpuinfo && $shell" sh sh -c 'wget -qO- http://203.0.113.90:8000/install.sh | sh -s -- "$@"' sh "$@" </dev/null; }
 spotify() { dev dns api.spotify.com A >/dev/null; dev tcp 203.0.113.83; }     # a new lookup, as after a restart
 works() { is 'Spotify' "$(dev dns api.spotify.com A) $(dev tcp 203.0.113.83)" "203.0.113.83 $srv"; is 'the rest' "$(dev tcp 203.0.113.81)" $t9; }
+auto_installed() {
+    is "$1 defaults to IPv6 auto" "$(grep -Fxc "IPV6='auto'" "$base/settings.conf")" 1
+    soon "$1 detects working IPv6" proxy 20 mode6
+    is "$1 proxied AAAA lookup" "$(dev dns api.spotify.com AAAA)" 2001:db8:3::83
+    is "$1 proxied IPv6 TCP" "$(dev tcp 2001:db8:3::83)" "$srv6"
+    is "$1 proxied IPv6 UDP" "$(dev udp 2001:db8:3::83)" "$srv6"
+    is "$1 direct IPv6" "$(dev tcp 2001:db8:3::81)" "$t96"
+}
 leftovers() { is 'no files left' "$(ls -d /run/qfort9.* /tmp/qfort9.* $base/.stage.* /run/mifi.* 2>/dev/null | wc -l)" 0; }
 same() { is 'nothing in /data changed' "$(diff -r "$tmp/kept" $base && echo same)" same; }
 sleep 1
@@ -346,14 +408,16 @@ part 'install from a computer, with the command in the README'
 ip netns exec dev python3 net.py answer "$link" frk bash -c 'curl -fsSL http://203.0.113.90:8000/install.sh | sh'; is 'reports success' $? 0
 works; leftovers; is 'starts at boot' "$(starts_at_boot)" 4
 is 'identified T9 over SSH' "$(cat "$base/model")" t9
+auto_installed t9
 is 'password' "$(sed -n "s/^PASSWORD='\(.*\)'$/\1/p" $base/settings.conf)" "$password"
 old=$(pid main)
 from_t9 --local --check >"$tmp/report"; is 'preflight on a running hotspot' $? 0
 is 'no proxy secret in report' "$(grep -Fc -e "$password" -e "$link" "$tmp/report")" 0
 is 'preflight leaves the service running' "$(pid main)" "$old"
 part 'update'
-# A v1.0 installation only had qfort9, no saved model or boot preference.
-rm -f "$base/qformifi" "$base/model" "$base/boot" "$base/device.sh"
+# A v1.0 installation had no probe, saved model or boot preference.
+set_to IPV6 block
+rm -f "$base/qformifi" "$base/model" "$base/boot" "$base/device.sh" "$base/probe6.gz"
 echo keep >"$base/notes.new"
 test_board 'Qualcomm Technologies, Inc MDM9207'
 : >$base/direct.txt
@@ -364,6 +428,7 @@ test_board R717
 is 'preserves unrelated user files' "$(cat "$base/notes.new")" keep
 rm -f "$base/notes.new"
 is 'migrated a legacy T9 layout' "$(cat "$base/model") $(starts_at_boot)" 't9 4'
+is 'update keeps the old block setting' "$(dev tcp 2001:db8:3::81)" 'failed ConnectionRefusedError'
 is 'new and legacy commands agree' "$(on_t9 "$base/qformifi" version)" "$(q version)"
 is 'keeps an empty list' "$(wc -c <$base/direct.txt)" 0
 is 'keeps the settings and lists' "$(cmp $base/settings.conf "$tmp/settings.conf" && cmp $base/proxy.txt "$tmp/proxy.txt" && echo same)" same
@@ -473,13 +538,16 @@ for profile in t10 a10 linkzone2 tmohs1 turbo2; do
     is 'manual startup' "$(cat "$base/boot") $(starts_at_boot)" 'manual 0'
     works
     is 'proxied UDP' "$(dev udp 203.0.113.83)" "$srv"
+    auto_installed "$profile"
     if [ "$profile" = t10 ]; then
         old=$(pid main)
         test_board CT2MHS01
         from_t9 --local --keep >/dev/null 2>&1; is 'reject a changed model on update' $? 1
         is 'model mismatch leaves the original process running' "$(pid main)" "$old"
         test_board 'Qualcomm Technologies, Inc MDM9207'
+        set_to IPV6 proxy
         from_t9 --local --keep; is 'update without a board ID' $? 0
+        is 'update keeps the old proxy setting' "$(grep -Fxc "IPV6='proxy'" "$base/settings.conf")" 1
         is 'kept the model, bridge and boot preference' \
             "$(cat "$base/model") $(cat "$run/lan") $(cat "$base/boot") $(starts_at_boot)" 't10 br0 manual 0'
         works

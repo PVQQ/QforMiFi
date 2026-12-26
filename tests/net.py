@@ -6,7 +6,7 @@ net.py dns NAME TYPE [SERVER]      print the answer
 net.py answer LINK PASSWORD CMD... run a command in a terminal and answer its questions
 """
 import os, pty, select, signal, socket, sys, threading, time
-from dnslib import A, AAAA, QTYPE, RCODE, RR, DNSRecord
+from dnslib import A, AAAA, QTYPE, RCODE, RR, DNSError, DNSRecord
 
 HOSTS = {'api.spotify.com.': 83, 'open.spotify.com.': 83, 'direct.test.': 80, 'www.direct.test.': 80,
          'other.test.': 81, 'px.direct.test.': 82}
@@ -58,8 +58,44 @@ def serve_dns(address, tag, log):
         s.sendto(reply.pack(), peer)
 
 
+def probe_reply(data, protocol, peer, log):
+    query = DNSRecord.parse(data)
+    reply = query.reply()
+    name = str(query.q.qname).lower()
+    if name == 'one.one.one.one.' and query.q.qtype == QTYPE.A:
+        with open(log, 'a') as f:
+            f.write(f'{protocol} {peer[0]}\n')
+        reply.add_answer(RR(name, QTYPE.A, rdata=A('1.1.1.1'), ttl=5))
+    else:
+        reply.header.rcode = RCODE.NXDOMAIN
+    return reply.pack()
+
+
+def serve_probe6(kind, log):
+    s = server(kind, '2606:4700:4700::1111', 53)
+    if kind == socket.SOCK_STREAM:
+        s.listen(8)
+    while True:
+        try:
+            if kind == socket.SOCK_DGRAM:
+                data, peer = s.recvfrom(2000)
+                s.sendto(probe_reply(data, 'udp', peer, log), peer)
+            else:
+                c, peer = s.accept()
+                with c, c.makefile('rb') as stream:
+                    c.settimeout(3)
+                    size = int.from_bytes(stream.read(2), 'big')
+                    data = probe_reply(stream.read(size), 'tcp', peer, log)
+                    c.sendall(len(data).to_bytes(2, 'big') + data)
+        except (OSError, DNSError):
+            # We deliberately break routes and interrupt probes during the tests.
+            continue
+
+
 def serve(log):
     jobs = [(serve_tcp, '0.0.0.0'), (serve_tcp, '::'), (serve_dns, '10.64.0.1', 'carrier', log), (serve_dns, '1.1.1.1', 'remote', log)]
+    for kind in socket.SOCK_STREAM, socket.SOCK_DGRAM:
+        jobs.append((serve_probe6, kind, log + '.v6'))
     for n in sorted(set(HOSTS.values())):
         jobs += [(serve_udp, f'203.0.113.{n}'), (serve_udp, f'2001:db8:3::{n}')]
     for job, *args in jobs:

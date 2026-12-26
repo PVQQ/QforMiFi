@@ -2,7 +2,7 @@
 
 [中文手册](README.zh-CN.md) · [Stable release](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. By default Spotify uses your Shadowsocks server, other IPv4 traffic goes direct and forwarded IPv6 is blocked. The hotspot itself keeps its normal connection.
+QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. By default Spotify uses your Shadowsocks server and other IPv4 traffic goes direct. New installations check IPv6 connectivity automatically and apply the same rules when both paths work. The hotspot itself keeps its normal connection.
 
 [Wi-Fi, web passwords, resets and carrier unlocks](docs/access.md) · [Model selection, versions and recovery](docs/hotspots.md)
 
@@ -21,7 +21,7 @@ QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. By
 
 - Confirm you have authorized root SSH or a local root shell on your device. A web login alone is insufficient. With web access only, try a [downstream router](docs/hotspots.md#lte).
 - Enable TCP and UDP on a plain Shadowsocks server and copy its `ss://` link. Use `chacha20-ietf-poly1305` if you are setting up a new server.
-- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054 and 60080 available. QforMiFi manages table 233 exclusively while running.
+- The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054, 60055 and 60080 available. QforMiFi manages table 233 exclusively while running.
 - Run `df -h /data /run /` and `free` on the hotspot. Allow at least 5 MiB free on /data for a fresh install. The compressed executable alone is 4.35 MiB. Keep room on / for startup files and in RAM for /run, including the extracted program and an update backup. Use the computer installer if RAM is tight.
 
 **Test coverage.** CI uses a simulated hotspot with an 8,300 KiB data partition and an x86-64 proxy. CI also runs the bundled ARM executable in TCP and UDP tunnel mode under QEMU (Cortex-A7) and compares it byte for byte with the pinned upstream build. No specific firmware revision, minimum RAM or sustained throughput has been verified on hardware.
@@ -60,8 +60,9 @@ Edit `/data/qfort9/settings.conf` on the hotspot. Keep the single quotes. This f
 |---|---|
 | `DEFAULT='direct'` | Only entries in `proxy.txt` use the server. |
 | `DEFAULT='proxy'` | Traffic uses the server except for `direct.txt` and local exceptions. |
-| `IPV6='block'` | Reject forwarded IPv6. This is the default. |
-| `IPV6='proxy'` | Apply the same routing rules to IPv6. The server needs IPv6 connectivity. |
+| `IPV6='auto'` | Default for fresh installs on all six models. Route IPv6 after successful checks. Otherwise block it. |
+| `IPV6='block'` | Always block forwarded IPv6. |
+| `IPV6='proxy'` | Apply the IPv4 rules to IPv6 without automatic checks. Requires IPv6 support on the hotspot and server. |
 | `DNS='1.1.1.1'` | Resolver for proxied domains, reached through the server. |
 | `LAN='bridge0'` | Main Wi-Fi interface selected during installation. |
 
@@ -76,6 +77,23 @@ Run `/data/qfort9/qformifi check`, then `/data/qfort9/qformifi restart`. Reconne
 
 The installer reads SERVER, PORT, METHOD and PASSWORD from the link. It accepts `aes-128-gcm`, `aes-256-gcm`, `chacha20-ietf-poly1305` (also `chacha20-poly1305`), `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm` and `2022-blake3-chacha20-poly1305`. Use a valid key for the selected method. Plugins and extra transports are unsupported.
 
+### Automatic IPv6
+
+**Upgrades keep your existing mode.** To opt in after upgrading, set `IPV6='auto'` in `/data/qfort9/settings.conf` and run these commands on the hotspot.
+
+```sh
+/data/qfort9/qformifi check &&
+/data/qfort9/qformifi restart &&
+/data/qfort9/qformifi status
+```
+
+- `IPv6 auto -> block` is the starting state. IPv4 routing continues. IPv6 needs kernel support for TPROXY and policy routing, a public IPv6 address on the LAN and an IPv6 default route.
+- `IPv6 auto -> proxy` means the checks passed. Both direct and proxied traffic follow your lists and `DEFAULT`. A firewall rule blocks IPv6 packets that would bypass the proxy via `FORWARD`. Failed checks return IPv6 to `block`. Successful retries restore routing automatically.
+
+When prerequisites are met, about once a minute the hotspot asks Cloudflare at `[2606:4700:4700::1111]:53` for the A record of `one.one.one.one` over TCP and UDP. It checks the direct path first, then a temporary Shadowsocks tunnel on `127.0.0.1:60055` through your configured server. The probe sends no client domain names. A network that blocks these queries can keep IPv6 in `block` even if other IPv6 sites work. Choose a fixed mode to disable probing.
+
+Clients still use the hotspot's IPv4 DNS service for A and AAAA records. The firewall rejects ordinary client DNS over IPv6 on port 53.
+
 ## Commands on the hotspot
 
 Prefix each command with `/data/qfort9/qformifi`.
@@ -87,7 +105,7 @@ Prefix each command with `/data/qfort9/qformifi`.
 | `log` | Show available boot and runtime logs. |
 | `restart` | Apply changes. |
 | `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
-| `update` | Fetch and verify the latest stable QforMiFi package, keeping the model, server and lists. If stable is still v1.0.0, rerun the full source installer. |
+| `update` | Download and verify the latest stable release. Keep the model, settings and lists. |
 | `uninstall` | Stop routing and disable startup. Files and credentials remain on disk. |
 | `purge` | Type `DELETE` to remove the whole /data/qfort9 directory, including settings and custom files. |
 
@@ -95,15 +113,15 @@ To change servers, repeat the computer install and paste a new link. Press Enter
 
 ## Offline installation and rollback
 
-Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.1.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory when available. If only v1.0.0 is listed, use the repository instructions above for other models. On macOS replace `sha256sum` with `shasum -a 256`.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.1.1, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.1.0
+cd QforMiFi-v1.1.1
 ```
 
-Select the model, run preflight and install as above. For rollback follow the previous version’s guide and restore compatible backups if necessary. New releases include an identical `QforT9.tar.gz` for legacy updaters. A checksum catches damaged downloads but cannot independently authenticate the publisher.
+Select the model, run preflight and install as above. Before rolling back to v1.1.0 or earlier, change `auto` to `IPV6='block'` in `settings.conf`. Older installers keep the file but cannot read `auto`. Follow the previous version’s guide and restore compatible backups if necessary. New releases include an identical `QforT9.tar.gz` for legacy updaters. A checksum catches damaged downloads but cannot independently authenticate the publisher.
 
 ## Troubleshooting
 
@@ -115,10 +133,12 @@ Select the model, run preflight and install as above. For rollback follow the pr
 
 ## Build and tests
 
-On Linux, `sh build.sh` recreates the ARM package from the pinned release. `sh package.sh` assembles release assets under `build/release`. Run `tests/unit.sh` without root. Run `tests/network.sh` only in a disposable VM following its header. It changes root login settings, startup files and networking.
+From the repository root on Linux, `sh build.sh` rebuilds the compressed ARM client from the pinned upstream release. To rebuild the IPv6 probe from `tools/probe6.c`, run `sh tools/build-probe6.sh` on Ubuntu 24.04 with `gcc-arm-linux-gnueabihf`, `make`, `curl`, `sha256sum`, `tar` and `gzip`. It verifies musl 1.2.6, builds it statically and writes `build/probe6.gz`. No compiler is needed on the hotspot.
+
+`sh package.sh` assembles release assets under `build/release`. Run `tests/unit.sh` without root. Run `tests/network.sh` only in a disposable VM following its header. It changes root login settings, startup files and networking.
 
 For a release, update the version in the service, installer and release notes together. Push a matching version tag at the tested main commit, or run Release from main. The workflow requires successful push tests.
 
 ## License
 
-[MIT](LICENSE). Includes [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 and Spotify domains from [domain-list-community](https://github.com/v2fly/domain-list-community). Both upstream licenses are included in `qfort9/`.
+[MIT](LICENSE). Includes [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 and Spotify domains from [domain-list-community](https://github.com/v2fly/domain-list-community). The IPv6 probe links against musl. See `qfort9/` for upstream licenses.
