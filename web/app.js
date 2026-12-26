@@ -99,7 +99,7 @@ const words = {
   new: ['New password','新密码'], repeat: ['Confirm password','再次输入密码'],
   mismatch: ['Passwords differ.','两次输入不一致。'],
   changeAsk: ['Sign in again with the new password.','修改后请用新密码重新登录。'],
-  desktopTip: ['For saved servers, diagnostics and backups, open the hotspot’s HTTPS address on its main Wi-Fi.','要管理多节点、诊断网络或备份，请连接主 Wi-Fi 并打开热点的 HTTPS 管理地址。'],
+  desktopTip: ['For saved servers, diagnostics and backups, join the main Wi-Fi and open the address shown by web status.','要管理多节点、诊断网络或备份，请连接主 Wi-Fi 并打开 web status 显示的地址。'],
   auth: ['Check your password or sign in again.','请检查密码或重新登录。'],
   rate: ['Too many attempts. Try again later.','尝试次数过多，请稍后重试。'],
   offline: ['Reconnect to the main Wi-Fi and refresh.','请重新连接主 Wi-Fi 并刷新。'],
