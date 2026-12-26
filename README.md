@@ -2,33 +2,39 @@
 
 [中文手册](README.zh-CN.md) · [Stable release](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforMiFi (formerly QforT9) routes traffic from clients on Linux LTE hotspots. Choose **Shadowsocks** or use the lightweight Xray client for **VLESS + REALITY + Vision**. The installer keeps only the selected engine in `/data`. By default Spotify goes through your server and other IPv4 traffic goes direct. New installations check IPv6 connectivity automatically and apply the same rules when both paths work. The hotspot itself keeps its normal connection.
+QforMiFi routes traffic for devices connected to a Linux LTE hotspot. By default Spotify uses the proxy and other IPv4 traffic goes direct. New installations check IPv6 automatically and apply the same lists when both paths work. The hotspot keeps its own connection.
 
-[Wi-Fi, web passwords, resets and carrier unlocks](docs/access.md) · [Model selection, versions and recovery](docs/hotspots.md)
+**Start with your access level.** With authorized root SSH or a local root shell, [check and install](#install). With web access only, see [sign-in and carrier unlocks](docs/access.md) or use a [downstream router](docs/hotspots.md#lte). A carrier unlock does not enable SSH.
 
-| Hotspot | Label | Installer setting |
-|---|---|---|
-| Franklin T9 | R717 | `MIFI_MODEL=t9` |
-| Franklin T10 (T-Mobile) | RT410 | `MIFI_MODEL=t10` |
-| Franklin A10 (AT&T) | RT410 | `MIFI_MODEL=a10` |
-| Alcatel LINKZONE 2 | MW43TM | `MIFI_MODEL=linkzone2` |
-| T-Mobile Hotspot | TMOHS1 | `MIFI_MODEL=tmohs1` |
-| AT&T Turbo Hotspot 2 | CT2MHS01 | `MIFI_MODEL=turbo2` |
+## Models and protocols
 
-**Multi-model support starts with v1.1.0 and needs hardware validation.** Version 1.0.0 is for the T9 only. Upgrades retain `/data/qfort9`, settings, lists and the original init path. The legacy `/data/qfort9/qfort9` command still works.
+Select a model for Wi-Fi, first web sign-in, software versions, reset and carrier unlock instructions. See also the [T9 firmware timeline](docs/hotspots.md#r717). **✓ means the profile passed simulated network tests. All six still need hardware validation.** For RT410, use the original carrier to distinguish T10 from A10.
+
+| Hotspot and label | `MIFI_MODEL` | Shadowsocks | VLESS + REALITY + Vision | IPv6 |
+|---|---|---|---|---|
+| [Franklin T9](docs/access.md#t9) · R717 | `t9` | ✓ | ✓ | Auto |
+| [Franklin T10 (T-Mobile)](docs/access.md#t10) · RT410 | `t10` | ✓ | ✓ | Auto |
+| [Franklin A10 (AT&T)](docs/access.md#a10) · RT410 | `a10` | ✓ | ✓ | Auto |
+| [Alcatel LINKZONE 2](docs/access.md#linkzone2) · MW43TM | `linkzone2` | ✓ | ✓ | Auto |
+| [T-Mobile Hotspot](docs/access.md#tmohs1) · TMOHS1 | `tmohs1` | ✓ | ✓ | Auto |
+| [AT&T Turbo Hotspot 2](docs/access.md#turbo2) · CT2MHS01 | `turbo2` | ✓ | ✓ | Auto |
+
+- **Choose a server.** An `ss://` link installs Shadowsocks. Allow 5 MiB on `/data`. A `vless://` link installs lightweight Xray. Allow 7 MiB on `/data`. Xray supports REALITY + Vision over raw TCP only. Both clients forward TCP and UDP. Only one is installed at a time. See [server links](#server-links).
+- **Test coverage.** Both clients were tested for installation, DNS, TCP, UDP and automatic IPv6 routing on all six profiles. The T9 profile also covered inner TLS with Vision, switching clients and rollback after a failed switch. QEMU tested the ARMv7 binaries separately on an emulated Cortex-A7. Firmware compatibility, minimum available RAM and sustained throughput still need hardware tests.
+- **Upgrading.** QforT9 v1.0.0 supported only the T9. Multi-model support began with v1.1.0. All models use `/data/qfort9/qformifi` to keep upgrades compatible. [Legacy names](docs/hotspots.md#legacy) · [Versions and recovery](docs/hotspots.md#identify-the-version)
 
 ## Before you install
 
-- Confirm you have authorized root SSH or a local root shell on your device. A web login alone is insufficient. With web access only, try a [downstream router](docs/hotspots.md#lte).
+- From a computer, preflight and installation both require root SSH on the hotspot. If you only know the web password, [check your access](docs/access.md#shell).
 - Get a private `ss://` or `vless://` link from your server. Check the [supported settings](#server-links) and enable TCP and UDP forwarding. Never post the link, configuration or raw logs.
 - The target is ARMv7 with BusyBox, dnsmasq, iptables/ip6tables, TPROXY and policy routing. All modes require IPv6 REJECT and readable `ip -6 rule` output. Leave routing table 233, mark `0x1000000`, priority 100 and ports 60053, 60054, 60055 and 60080 available. QforMiFi manages table 233 exclusively while running.
-- Run `df -h /data /run /` and `free` on the hotspot. For a new install, allow 5 MiB free on `/data` for Shadowsocks or 7 MiB for Xray. The compressed clients take about 4.35 MiB and 6.34 MiB respectively. Xray alone expands to 16.75 MiB in `/run`. The installer checks space for the actual files. Leave room on `/` for startup files and in RAM for the extracted program and temporary backups in `/run`. Install from a computer if RAM is tight.
-
-**Test coverage.** CI tests routing on simulated networks with x86-64 clients, including a local REALITY server for the Vision tests. QEMU exercises the ARM clients on an emulated Cortex-A7. No specific firmware revision, minimum RAM or sustained throughput has been verified on hardware.
+- Run `df -h /data /run /` and `free` on the hotspot. Both `/data` and `/run` must be writable and allow execution. The compressed clients take about 4.35 MiB and 6.34 MiB respectively. Xray alone expands to 16.75 MiB in `/run`. The installer checks space for the actual files. Leave room on `/` for startup files and in RAM for the extracted program and temporary backups in `/run`. Install from a computer if RAM is tight.
 
 ## Install
 
-Join the main Wi-Fi and check the web interface and direct LTE connection. On a Mac or Linux computer, start in an empty directory. Replace `t10` with your model. If you have a [verified offline package](#offline-installation-and-rollback), work in its extracted directory and skip the download.
+**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the built Xray files.
+
+Join the main Wi-Fi and check the web interface and direct LTE connection. Replace `t10` with your [model value](#models-and-protocols), for example `linkzone2` for LINKZONE 2.
 
 ```sh
 curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh
@@ -43,13 +49,13 @@ MIFI_ENGINE=ss sh install.sh --check
 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-After `preflight passed`, confirm the model, LAN and startup mode. In the same terminal, run the installer and paste your link at the prompt. The link selects the engine. Sign in to SSH when prompted.
+After `preflight passed`, confirm the model, LAN and startup mode. In the same terminal, run the installer, paste the link and press Enter. Input is normally hidden. First installs require a link. On an existing install, pressing Enter alone keeps the current server. The link selects the installed client. `MIFI_ENGINE` only selects a preflight without a link.
 
 ```sh
 sh install.sh
 ```
 
-- Preflight checks space, the executable, DNS and temporary firewall rules. It tests policy routing if the service is stopped. It needs no server credentials and cannot verify a remote login. For inventory alone, use the [read-only report](docs/hotspots.md).
+- Preflight checks space, the executable, an IPv4 UDP port 53 listener on the LAN and temporary firewall rules. It tests policy routing if the service is stopped. It needs no server credentials and checks neither DNS responses nor server connectivity. For inventory alone, use the [read-only report](docs/hotspots.md#check-the-hotspot-before-installing).
 - To check your own link without putting it in shell history or process listings, store it as a single line in a private file and run `sh install.sh --check --stdin < node.txt`. Install with `sh install.sh --stdin < node.txt`. Keep the file private and remove it when done.
 - The installer can identify explicit model markers. If it only sees RT410, choose T10 or A10 by original carrier. For a generic chipset, check the label and select your model. Conflicts with detected or saved models stop installation.
 - The SSH default is `192.168.0.1`. Selecting A10 uses `mobile.hotspot` and Turbo Hotspot 2 uses `hotspot.webui`. For a different address, set `export MIFI_HOST=192.168.1.1` with your actual address before preflight. The legacy `T9_HOST` also works.
@@ -73,7 +79,7 @@ vless://UUID@SERVER:443?type=tcp&encryption=none&security=reality&flow=xtls-rprx
 - `type` accepts `tcp` or `raw`. `encryption` and `headerType` accept `none`. These fields can be omitted. The client supports UDP including port 443 while the link uses the standard Vision flow.
 - `fp` defaults to `chrome`. Other choices are `firefox`, `safari` and `random`. Omit `spx` or use `/`. The installer rejects unsupported VLESS options. The lightweight client has no extra transports, plugins or general-purpose Xray JSON import.
 
-**Switching engines.** Keep a private copy of your old link. Run the matching preflight, repeat `sh install.sh` and paste the new link. Pressing Enter without a link keeps the installed profile. Switching preserves your routing lists, default route policy and IPv6 setting. The installer replaces the compressed engine and its licenses. It removes the REALITY fields when switching back to Shadowsocks. Changing `METHOD` alone cannot install another engine.
+**Switching engines.** Keep a private copy of your old link. Run the matching preflight, repeat `sh install.sh` and paste the new link. Switching preserves your routing lists, default route policy and IPv6 setting. The installer replaces the compressed engine and its licenses. It removes the REALITY fields when switching back to Shadowsocks. Changing `METHOD` alone cannot install another engine.
 
 ## Routing
 

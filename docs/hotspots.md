@@ -4,16 +4,16 @@
 
 ## Choose a device
 
-**All six QforMiFi v1.2.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10.
+**All six QforMiFi v1.2.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10. Select a model value for sign-in, reset and carrier unlock instructions.
 
 | Hotspot | Model | Original carrier | `MIFI_MODEL` |
 |---|---|---|---|
-| Franklin T9 | R717 | T-Mobile | `t9` |
-| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) | RT410 | T-Mobile | `t10` |
-| Franklin A10 | RT410 | AT&T | `a10` |
-| [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | MW43TM | T-Mobile | `linkzone2` |
-| T-Mobile Hotspot | TMOHS1 | T-Mobile | `tmohs1` |
-| AT&T Turbo Hotspot 2 | CT2MHS01 | AT&T | `turbo2` |
+| Franklin T9 | R717 | T-Mobile | [`t9`](access.md#t9) |
+| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) | RT410 | T-Mobile | [`t10`](access.md#t10) |
+| Franklin A10 | RT410 | AT&T | [`a10`](access.md#a10) |
+| [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | MW43TM | T-Mobile | [`linkzone2`](access.md#linkzone2) |
+| T-Mobile Hotspot | TMOHS1 | T-Mobile | [`tmohs1`](access.md#tmohs1) |
+| AT&T Turbo Hotspot 2 | CT2MHS01 | AT&T | [`turbo2`](access.md#turbo2) |
 
 For **T9** owners, [mobile.hotspot](http://mobile.hotspot) or [192.168.0.1](http://192.168.0.1) opens the local dashboard on the main Wi-Fi. **Settings → Wi-Fi → Basic** shows the main and optional guest network details. Change the web password under **Settings → Device → Web Interface**. Ask the carrier about SIM PIN, PUK or SPC prompts.
 
@@ -33,7 +33,7 @@ The **installer test** requires authorized root access. Connect to the main Wi-F
 MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-Choose `MIFI_ENGINE=xray` for VLESS + REALITY + Vision or `MIFI_ENGINE=ss` for Shadowsocks. On the hotspot itself, use `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check` for example. This checks available space, runs the selected program, checks LAN DNS and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test LTE and server connectivity separately.
+Choose `MIFI_ENGINE=xray` for VLESS + REALITY + Vision or `MIFI_ENGINE=ss` for Shadowsocks. On the hotspot itself, use `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check` for example. This checks available space, runs the selected program, checks for an IPv4 UDP port 53 listener on the LAN and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test DNS resolution, LTE and server connectivity separately.
 
 - Set `MIFI_LAN=br0` only if `br0` holds the main Wi-Fi gateway address. Avoid guest networks and the LTE uplink.
 - Without writable SysV startup, set `MIFI_BOOT=manual`. Installation starts the service and disables previous QforMiFi autostart. Run `/data/qfort9/qformifi start` after each reboot.
@@ -57,6 +57,47 @@ Check [the version page for your model](access.md). On a T9, record **Model**, *
 | `RT410F21.FR.1792`, `RT410F21.FR.M1792`, `RT410F21.FR.A1792` | Sample software, firmware and web app versions in the [T10 guide, p. 42](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42). Do not use the T10 example to choose A10 firmware. |
 | `v1.2.0` | QforMiFi application version. Run `/data/qfort9/qformifi version`. The existing directory and `/data/qfort9/qfort9` command remain available. |
 | `v1.0.0` | Original QforT9 for **R717 only**. Use `/data/qfort9/qfort9 version`. Its installer accepts the MDM9207 chip name as a hint for local execution. Never use that to identify a different model. |
+
+### Examples from certification test units
+
+These public test reports show how model, hardware and software fields can look. Test units can predate retail hardware. The examples establish neither current firmware nor a recommended flash target or QforMiFi compatibility.
+
+| Model identifier | Hardware revision | Software version in the report |
+|---|---|---|
+| [RT410](https://fcc.report/FCC-ID/XHG-RT410/7650485.pdf#page=5) (shared by T10 and A10, no carrier distinction in the reported model) | `P2` | `RT41021.FR.2669` |
+| [LINKZONE 2 · MW43TM](https://fcc.report/FCC-ID/2ACCJB117/4630742.pdf#page=1) | `03` | `MW43_ZZ_02.00_01` |
+| [TMOHS1](https://fcc.report/FCC-ID/2APXW-TMOHS1/4988612.pdf#page=1) | `89527_1_11` | `TMOHS1_0.01.15` |
+| [Turbo Hotspot 2 · CT2MHS01](https://fcc.report/FCC-ID/2APXW-CT2MHS01/4957453.pdf#page=1) | `89323_1_21` | `CT2MHS01_0.01.41` |
+
+<a id="r717"></a>
+
+### T9 firmware history and rollback risks
+
+**T-Mobile Franklin T9 (R717) only.** These records describe individual devices at the time of publication. QforMiFi does not require a particular T9 firmware release or flash firmware during installation.
+
+| Date and source | Observation | Practical limit |
+|---|---|---|
+| September 19, 2020, Chris B’s R717 research at Server Network Tech | The author recorded `R717F21.FR.891` on a Test Drive unit and discussed system access and unofficial carrier codes. | These are separate permissions. Early observations do not establish how later firmware or other models behave. |
+| 2021 update to the same article | The author reported tighter access controls on `2602` and no known rollback path at that time. | Check your current build and authorized access before planning an install. |
+| 2022, [Calyx community report](https://www.reddit.com/r/Calyx/comments/sqs5pp/) | Users reported loss of cellular service after a rollback, even after resetting. | Web access alone cannot confirm registration on the mobile network. |
+| November 9, 2022, PhilTel, *Firmware Downgrade a Franklin T9 Hotspot* | The author documented a `2602` to `1311` rollback on one device. | This does not establish a recommended version or compatibility with other hardware revisions or carrier builds. |
+
+If LTE and authorized shell access work, [check your existing system](#check-the-hotspot-before-installing). To change SIMs, [check the network lock](access.md#franklin). For a regression after updating QforMiFi, roll back the application first. None of these tasks requires a firmware downgrade as a first step.
+
+**For the other five models**, use their own version and update menus. [T10](access.md#t10) and [A10](access.md#a10) share the RT410 label and their guides can show the same example. Never select firmware for [LINKZONE 2](access.md#linkzone2), [TMOHS1](access.md#tmohs1) or [Turbo Hotspot 2](access.md#turbo2) by an R717 revision number. The project has no hardware-verified list of rollback targets.
+
+<a id="legacy"></a>
+
+### Why does qfort9 still appear?
+
+QforT9 was the original name. Run `/data/qfort9/qformifi status` to see the selected model and current status. All profiles share the following names. Keep the directories and internal scripts in place.
+
+| Name | Reason |
+|---|---|
+| `/data/qfort9`, `/run/qfort9` | Upgrades and rollback look here for programs, settings and lists or runtime state. |
+| `qformifi`, `qfort9`, `/etc/init.d/qfort9` | Use `qformifi` for everyday commands. It runs the original service script, retaining the legacy command, process detection and boot entry. |
+| `T9_*` firewall chains | The service checks, repairs and removes these rules on every model. |
+| `T9_HOST`, `QforT9.tar.gz` | Compatibility with the original variable and v1.0.0 updater. For new installs use `MIFI_HOST` and `QforMiFi.tar.gz`. |
 
 ## Recover service
 

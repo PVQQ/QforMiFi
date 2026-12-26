@@ -543,7 +543,7 @@ lock() {
             if ! alive "$(pid_of lock/owner)"; then unlock; continue; fi
         fi
         n=$((n+1))
-        [ $n -lt 60 ] || die "another qfort9 command is still running"
+        [ $n -lt 60 ] || die "another QforMiFi command is still running"
         sleep 1
     done
     echo $$ >"$run/lock/owner.pid"
@@ -841,7 +841,7 @@ restart() {
     (load; check_lists; prepare; validate_xray 127.0.0.1) || exit 1
     load
     tidy
-    launch || { say "still trying. Until it works, traffic is blocked. To go direct: $base/qfort9 stop"; return 1; }
+    launch || { say "still trying. Until it works, traffic is blocked. To go direct, run $base/qformifi stop"; return 1; }
 }
 
 status() {

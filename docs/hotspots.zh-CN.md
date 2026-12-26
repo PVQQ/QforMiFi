@@ -4,16 +4,16 @@
 
 ## 选择机型
 
-**QforMiFi v1.2.0 的六款机型均为模拟测试目标。** 各机型和固件仍需真机验证。先核对机身标签和原运营商。多款设备使用 MDM9207 芯片，单看 RT410 也无法区分 T10 与 A10。
+**QforMiFi v1.2.0 的六款机型均为模拟测试目标。** 各机型和固件仍需真机验证。先核对机身标签和原运营商。多款设备使用 MDM9207 芯片，单看 RT410 也无法区分 T10 与 A10。点击安装选项值可查看本机的登录、重置和换卡说明。
 
 | 热点 | 型号 | 原运营商 | `MIFI_MODEL` |
 |---|---|---|---|
-| Franklin T9 | R717 | T-Mobile | `t9` |
-| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) | RT410 | T-Mobile | `t10` |
-| Franklin A10 | RT410 | AT&T | `a10` |
-| [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | MW43TM | T-Mobile | `linkzone2` |
-| T-Mobile Hotspot | TMOHS1 | T-Mobile | `tmohs1` |
-| AT&T Turbo Hotspot 2 | CT2MHS01 | AT&T | `turbo2` |
+| Franklin T9 | R717 | T-Mobile | [`t9`](access.zh-CN.md#t9) |
+| [Franklin T10](https://missiontelecom.org/wp-content/uploads/2026/04/Franklin-T10-4G-LTE-Mobile-Hotspot-Spec-Sheet.pdf) | RT410 | T-Mobile | [`t10`](access.zh-CN.md#t10) |
+| Franklin A10 | RT410 | AT&T | [`a10`](access.zh-CN.md#a10) |
+| [Alcatel LINKZONE 2](https://us.alcatelmobile.com/alcatel-linkzone-2/) | MW43TM | T-Mobile | [`linkzone2`](access.zh-CN.md#linkzone2) |
+| T-Mobile Hotspot | TMOHS1 | T-Mobile | [`tmohs1`](access.zh-CN.md#tmohs1) |
+| AT&T Turbo Hotspot 2 | CT2MHS01 | AT&T | [`turbo2`](access.zh-CN.md#turbo2) |
 
 **T9 用户**连接主 Wi-Fi 后，可访问 [mobile.hotspot](http://mobile.hotspot) 或 [192.168.0.1](http://192.168.0.1)。在 **Settings → Wi-Fi → Basic** 查看主网络及已启用的访客网络，在 **Settings → Device → Web Interface** 更改网页密码。遇到 SIM PIN、PUK 或 SPC 提示，请联系运营商。
 
@@ -33,7 +33,7 @@ ssh my-hotspot 'sh -s' < tools/hotspot-check.sh
 MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=ss`。也可直接在热点上预检，例如 `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check`。预检无需节点链接，会检查存储空间、运行选中的程序、检查局域网 DNS，并在临时防火墙链中测试 TPROXY。服务未运行时还会临时测试策略路由。这一步不会安装应用。通过测试仍需另行确认 LTE 表现及节点连通性。
+VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=ss`。也可直接在热点上预检，例如 `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check`。预检无需节点链接，会检查存储空间、运行选中的程序、检查 LAN 的 IPv4 UDP 53 端口是否有服务监听，并在临时防火墙链中测试 TPROXY。服务未运行时还会临时测试策略路由。这一步不会安装应用。通过后仍需实际测试 DNS 解析、LTE 和节点连通性。
 
 - 只有主 Wi-Fi 的网关地址属于 `br0` 时才指定 `MIFI_LAN=br0`。不要选访客网络或 LTE 上行接口。
 - 若缺少可写的 SysV 启动环境，测试和安装时都可指定 `MIFI_BOOT=manual`。手动模式安装成功后会立即运行，并移除原有的 QforMiFi 自启。以后每次重启都要执行 `/data/qfort9/qformifi start`。
@@ -57,6 +57,47 @@ VLESS + REALITY + Vision 选 `MIFI_ENGINE=xray`，Shadowsocks 选 `MIFI_ENGINE=s
 | `RT410F21.FR.1792`、`RT410F21.FR.M1792`、`RT410F21.FR.A1792` | [T10 手册第 42 页](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42)中的软件、固件和网页版本示例。不能据此给 A10 选固件。 |
 | `v1.2.0` | QforMiFi 应用版本。在热点上运行 `/data/qfort9/qformifi version` 查看。保留原目录和旧命令 `/data/qfort9/qfort9`。 |
 | `v1.0.0` | 旧版 QforT9，**仅适用于 R717**。用 `/data/qfort9/qfort9 version` 查看。旧安装器会根据 MDM9207 判断是否在热点本机运行，无法用它识别其他机型。 |
+
+### 送测样机的版本示例
+
+以下摘自公开的设备认证测试报告。只用来辨认标签和版本字段。送测样机可能早于零售版，表中数值不能作为当前最新版、刷机目标或 QforMiFi 兼容认证。
+
+| 机型标识 | 硬件修订 | 报告中的软件版本 |
+|---|---|---|
+| [RT410](https://fcc.report/FCC-ID/XHG-RT410/7650485.pdf#page=5)（T10 和 A10 共用标识，报告未按运营商区分） | `P2` | `RT41021.FR.2669` |
+| [LINKZONE 2 · MW43TM](https://fcc.report/FCC-ID/2ACCJB117/4630742.pdf#page=1) | `03` | `MW43_ZZ_02.00_01` |
+| [TMOHS1](https://fcc.report/FCC-ID/2APXW-TMOHS1/4988612.pdf#page=1) | `89527_1_11` | `TMOHS1_0.01.15` |
+| [Turbo Hotspot 2 · CT2MHS01](https://fcc.report/FCC-ID/2APXW-CT2MHS01/4957453.pdf#page=1) | `89323_1_21` | `CT2MHS01_0.01.41` |
+
+<a id="r717"></a>
+
+### T9 的版本记录与回退风险
+
+**仅适用于 T-Mobile Franklin T9（R717）。** 下列资料记录了特定设备当时的表现。QforMiFi 没有指定必需的 T9 固件版本，安装时也不会刷写固件。
+
+| 时间与来源 | 能确认的内容 | 对使用者的意义 |
+|---|---|---|
+| 2020-09-19，Server Network Tech，Chris B 的 R717 研究 | 作者记录了 Test Drive 设备上的 `R717F21.FR.891`，并讨论了系统权限和非官方网络解锁码。 | 两种权限互不相通。早期设备上的观察不能外推到后续固件或其他机型。 |
+| 2021 年，原文更新 | 作者报告 `2602` 收紧了系统访问限制，当时没有找到回退路径。 | 这是当年的研究结论。应先核对当前版本和可用权限。 |
+| 2022 年，[Calyx 用户报告](https://www.reddit.com/r/Calyx/comments/sqs5pp/) | 有用户报告回退后失去蜂窝服务，重置后仍未恢复。 | 能进入管理页不代表 SIM 可以注册到网络。 |
+| 2022-11-09，PhilTel《Firmware Downgrade a Franklin T9 Hotspot》 | 作者记录了从 `2602` 到 `1311` 的个案。 | 不能据此认定 `1311` 是推荐版本，或其他硬件修订、运营商版本也能回退。 |
+
+如果 LTE 和授权 Shell 都能用，先[预检当前系统](#安装前检查)。若只是要换 SIM，请直接查[网络锁状态](access.zh-CN.md#franklin)。若只是 QforMiFi 更新后出现问题，先回退应用。三种情况都无需先尝试固件降级。
+
+**其他五款**请查看各自的版本和更新菜单。[T10](access.zh-CN.md#t10) 与 [A10](access.zh-CN.md#a10) 共用 RT410 标识，手册截图也可能沿用同一个示例。[LINKZONE 2](access.zh-CN.md#linkzone2)、[TMOHS1](access.zh-CN.md#tmohs1) 和 [Turbo Hotspot 2](access.zh-CN.md#turbo2) 都不能按 R717 的尾号选择固件。当前没有经项目真机验证的可回退版本清单。
+
+<a id="legacy"></a>
+
+### 为什么还能看到 qfort9？
+
+QforT9 是原项目名。安装后可以用 `/data/qfort9/qformifi status` 查看当前机型与运行状态。所有机型都共用以下名称，请勿手工改目录或删掉内部脚本。
+
+| 名称 | 保留原因 |
+|---|---|
+| `/data/qfort9`、`/run/qfort9` | 保存配置、名单与程序，或运行时状态。升级和回滚按原路径查找。 |
+| `qformifi`、`qfort9`、`/etc/init.d/qfort9` | 日常使用 `qformifi`，它会调用原服务脚本。旧命令、进程识别和自启沿用原名。 |
+| `T9_*` 防火墙链 | 供服务检查、修复和清除规则。链名不代表当前机型。 |
+| `T9_HOST`、`QforT9.tar.gz` | 旧环境变量和 v1.0.0 更新器的下载文件名。新安装请用 `MIFI_HOST` 和 `QforMiFi.tar.gz`。 |
 
 ## 恢复上网
 

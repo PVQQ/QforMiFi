@@ -2,33 +2,39 @@
 
 [English](README.md) · [最新稳定版](https://github.com/PVQQ/QforMiFi/releases/latest)
 
-QforMiFi（原 QforT9）为 Linux 随身热点上的客户端分流。可选择 **Shadowsocks** 或精简 Xray 客户端支持的 **VLESS + REALITY + Vision**，安装器只在 `/data` 保留选中的引擎。默认只有 Spotify 走代理，其他 IPv4 流量直连。新安装会自动检测 IPv6，直连和代理都可用时，IPv6 也按相同规则分流。热点自身的连接保持原样。
+QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spotify 走代理，其他 IPv4 流量直连。新装默认自动检测 IPv6，两条路径都可用时按同一名单分流。热点自身的连接保持原样。
 
-[六款机型的 Wi-Fi、网页密码、重置与运营商解锁](docs/access.zh-CN.md) · [机型选择、版本与恢复](docs/hotspots.zh-CN.md)
+**安装需要热点的 root 权限。** 已有授权的 SSH 或本机 root Shell，可直接[预检和安装](#安装)。只有网页权限时，可先看[登录与运营商解锁](docs/access.zh-CN.md)或用[下游路由器](docs/hotspots.zh-CN.md#lte)。换卡解锁不会开启 SSH。
 
-| 机型 | 机身型号 | 安装选项 |
-|---|---|---|
-| Franklin T9 | R717 | `MIFI_MODEL=t9` |
-| Franklin T10（T-Mobile） | RT410 | `MIFI_MODEL=t10` |
-| Franklin A10（AT&T） | RT410 | `MIFI_MODEL=a10` |
-| Alcatel LINKZONE 2 | MW43TM | `MIFI_MODEL=linkzone2` |
-| T-Mobile Hotspot | TMOHS1 | `MIFI_MODEL=tmohs1` |
-| AT&T Turbo Hotspot 2 | CT2MHS01 | `MIFI_MODEL=turbo2` |
+## 机型与协议
 
-**多机型适配从 v1.1.0 开始，仍需实机验证。** 旧版 v1.0.0 仅适用于 T9。T9 升级沿用 `/data/qfort9`、原配置、名单和自启脚本路径。旧命令 `/data/qfort9/qfort9` 继续可用。
+点击机型查看 Wi-Fi、管理页初始密码、版本、重置和换卡说明。另见 [T9 固件时间线](docs/hotspots.zh-CN.md#r717)。**✓ 表示该机型配置通过模拟网络测试，六款均待实机验证。** RT410 要按原运营商区分 T10 和 A10。
+
+| 机型与标签 | `MIFI_MODEL` | Shadowsocks | VLESS + REALITY + Vision | IPv6 |
+|---|---|---|---|---|
+| [Franklin T9](docs/access.zh-CN.md#t9) · R717 | `t9` | ✓ | ✓ | Auto |
+| [Franklin T10（T-Mobile）](docs/access.zh-CN.md#t10) · RT410 | `t10` | ✓ | ✓ | Auto |
+| [Franklin A10（AT&T）](docs/access.zh-CN.md#a10) · RT410 | `a10` | ✓ | ✓ | Auto |
+| [Alcatel LINKZONE 2](docs/access.zh-CN.md#linkzone2) · MW43TM | `linkzone2` | ✓ | ✓ | Auto |
+| [T-Mobile Hotspot](docs/access.zh-CN.md#tmohs1) · TMOHS1 | `tmohs1` | ✓ | ✓ | Auto |
+| [AT&T Turbo Hotspot 2](docs/access.zh-CN.md#turbo2) · CT2MHS01 | `turbo2` | ✓ | ✓ | Auto |
+
+- **选节点。** `ss://` 安装 Shadowsocks，建议在 `/data` 预留 5 MiB。`vless://` 安装精简 Xray，建议在 `/data` 预留 7 MiB，仅支持原生 TCP 上的 REALITY + Vision。两个引擎均可转发 TCP 和 UDP。每次只安装一个，详见[节点链接](#节点链接)。
+- **看测试范围。** 六套配置都测了安装、DNS、TCP、UDP 和 IPv6 自动分流。Vision 内层 TLS、双引擎切换和切换失败回滚用 T9 配置另测。ARMv7 客户端在 QEMU 模拟的 Cortex-A7 上单独测试。具体固件、最低可用内存和持续吞吐量仍需实测。
+- **已有旧版。** QforT9 v1.0.0 仅适用于 T9，v1.1.0 起支持六款机型。所有机型都用 `/data/qfort9/qformifi`，路径里的 `qfort9` 用于兼容升级。[旧名称说明](docs/hotspots.zh-CN.md#legacy) · [版本与恢复](docs/hotspots.zh-CN.md#分清各类版本号)
 
 ## 安装前准备
 
-- 在自己管理的热点上确认已有 root SSH 或本机 root Shell。网页管理密码不能用于安装。只有网页权限时可用[下游路由器方案](docs/hotspots.zh-CN.md#lte)。
+- 从电脑安装时，预检和安装都需要登录热点的 root 账号。若只知道网页密码，先看[权限说明](docs/access.zh-CN.md#shell)。
 - 从服务器取得自己的 `ss://` 或 `vless://` 链接，确认节点符合[链接要求](#节点链接)，并支持转发 TCP 和 UDP。不要公开链接、配置或原始日志。
 - 设备需支持 ARMv7、BusyBox、dnsmasq、iptables、ip6tables、TPROXY 和策略路由。所有模式均要求 IPv6 REJECT 可用，且能读取 `ip -6 rule`。请预留路由表 233、标记 `0x1000000`、优先级 100 和端口 60053、60054、60055、60080。运行期间 QforMiFi 独占路由表 233。
-- 在热点上运行 `df -h /data /run /` 和 `free`。首次安装时，Shadowsocks 建议在 `/data` 预留 5 MiB，Xray 预留 7 MiB。两种客户端压缩后分别约为 4.35 MiB 和 6.34 MiB。仅 Xray 解压到 `/run` 后就需要约 16.75 MiB。安装器会按实际文件检查空间。根分区需留出启动脚本的空间，`/run` 需要内存存放解压后的程序和临时备份。内存紧张时优先从电脑安装。
-
-**测试范围**　CI 在模拟网络中用 x86-64 客户端测试分流，Vision 测试连接本地 REALITY 服务器。ARM 客户端另用 QEMU 模拟 Cortex-A7 运行。具体固件版本、最低内存和持续吞吐量仍需实机验证。
+- 在热点上运行 `df -h /data /run /` 和 `free`。`/data` 和 `/run` 需可写且允许运行程序。两种客户端压缩后分别约为 4.35 MiB 和 6.34 MiB。仅 Xray 解压到 `/run` 后就需要约 16.75 MiB。安装器会按实际文件检查空间。根分区需留出启动脚本的空间，`/run` 需要内存存放解压后的程序和临时备份。内存紧张时优先从电脑安装。
 
 ## 安装
 
-先连接主 Wi-Fi，确认本机管理页和 LTE 直连正常。在 Mac 或 Linux 电脑的空目录中操作。以下以 T10 为例，请把 `t10` 换成上表中的选项值。若已有[已校验的离线包](#离线安装与回退)，请进入解压目录并跳过下载。
+**下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建后的 Xray 文件。
+
+连接热点主 Wi-Fi，确认管理页和 LTE 直连正常。将示例中的 `t10` 换成[表中](#机型与协议)对应的值，例如 LINKZONE 2 填 `linkzone2`。
 
 ```sh
 curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.2.0/install.sh
@@ -43,13 +49,13 @@ MIFI_ENGINE=ss sh install.sh --check
 MIFI_ENGINE=xray sh install.sh --check
 ```
 
-看到 `preflight passed` 后，核对输出里的机型、LAN 接口和自启方式。在同一终端运行下列命令，按提示粘贴节点链接并登录 SSH。实际安装的引擎由链接决定。
+看到 `preflight passed` 后，核对输出里的机型、LAN 接口和自启方式。在同一终端运行下列命令，按提示粘贴节点链接并按回车，通常不会显示粘贴的内容。首次安装必须提供链接，已有配置才可以直接按回车保留原节点。正式安装由链接选择引擎，`MIFI_ENGINE` 仅用于未提供链接时的预检。
 
 ```sh
 sh install.sh
 ```
 
-- 预检会检查空间、运行程序、检查 DNS 并使用临时防火墙规则。服务未运行时还会测试策略路由。预检无需节点凭据，无法验证远端登录。只需收集系统信息时用[只读报告](docs/hotspots.zh-CN.md#安装前检查)。
+- 预检会检查空间、运行程序、检查 LAN 的 IPv4 UDP 53 端口是否有 DNS 服务监听，并使用临时防火墙规则。服务未运行时还会测试策略路由。预检无需节点凭据，无法验证实际 DNS 解析或节点连通性。只需收集系统信息时用[只读报告](docs/hotspots.zh-CN.md#安装前检查)。
 - 要检查自己的链接，可将单行链接存入仅自己可读的文件，运行 `sh install.sh --check --stdin < node.txt`。安装时运行 `sh install.sh --stdin < node.txt`。这样链接不会出现在命令历史或进程列表里。用完请删除该文件。
 - 安装器可以识别明确的机型标识。只检测到 RT410 时，需按原运营商选择 T10 或 A10。只显示芯片型号时请核对标签并指定机型。与已识别机型或历史记录冲突时会退出。
 - SSH 默认连接 `192.168.0.1`，明确选择 A10 时用 `mobile.hotspot`，Turbo Hotspot 2 用 `hotspot.webui`。若地址不同，预检前运行 `export MIFI_HOST=192.168.1.1` 并换成实际地址。旧变量 `T9_HOST` 仍可用。
@@ -73,7 +79,7 @@ vless://UUID@SERVER:443?type=tcp&encryption=none&security=reality&flow=xtls-rprx
 - `type` 可选 `tcp` 或 `raw`，`encryption` 和 `headerType` 只接受 `none`。这三项可省略。客户端支持转发包括 443 端口在内的 UDP，链接仍使用标准 Vision 流控。
 - `fp` 默认 `chrome`，也可用 `firefox`、`safari` 和 `random`。`spx` 可省略或填 `/`。安装器会拒绝不支持的 VLESS 选项。精简客户端不支持额外传输层、插件或导入通用 Xray JSON 配置。
 
-**切换引擎。** 先将旧链接保存到安全的地方。按新引擎预检，再运行 `sh install.sh` 并粘贴新链接。直接回车会沿用原配置。切换会保留分流名单、默认策略和 IPv6 设置，并替换引擎压缩包及其许可文件。切回 Shadowsocks 时会清除 REALITY 参数。仅修改 `METHOD` 无法安装另一种引擎。
+**切换引擎。** 先将旧链接保存到安全的地方。按新引擎预检，再运行 `sh install.sh` 并粘贴新链接。切换会保留分流名单、默认策略和 IPv6 设置，并替换引擎压缩包及其许可文件。切回 Shadowsocks 时会清除 REALITY 参数。仅修改 `METHOD` 无法安装另一种引擎。
 
 ## 分流设置
 
