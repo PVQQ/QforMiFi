@@ -109,4 +109,21 @@ is 'rules swapped before snapshot' "$(filled 'MEDDLE=1h\;1d\;2G;')" ''
 is 'duplicate UDP without -C' "$(filled 'OLD=1; MEDDLE=s/tcp/udp/;')" ''
 is 'the next try works' "$(filled 'MEDDLE=s/tcp/udp/; fill iptables nat T9_DNS; MEDDLE="";')" saved
 
+# Check two consecutive probes. Cleanup must not rely on a subshell EXIT trap.
+is 'probe chains removed' "$(run '. "$run/../iptables"
+    for i in 1 2; do
+        test_chain iptables nat T9_DNS || exit 1
+        for f in "$run"/T9_TEST_*; do [ ! -e "$f" ] || exit 1; done
+    done
+    echo clean')" clean
+is 'failed probe removed' "$(run '. "$run/../iptables"
+    populate() { return 1; }
+    test_chain iptables nat T9_DNS && exit 1
+    for f in "$run"/T9_TEST_*; do [ ! -e "$f" ] || exit 1; done
+    echo clean')" clean
+is 'probe route removed' "$(run 'route_up() { : >"$run/route"; }
+    route_down() { rm "$run/route"; }
+    routed() { return 0; }
+    test_route -4 0.0.0.0/0 && [ ! -f "$run/route" ] && echo clean')" clean
+
 [ $bad = 0 ] && echo "unit tests passed: $SH, $AWK"

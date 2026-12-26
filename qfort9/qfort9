@@ -635,19 +635,29 @@ status() {
 
 # Exercise the exact rules used in each mode in a private, unhooked chain.
 # IPv6 block mode needs REJECT but does not need IPv6 TPROXY.
-test_chain() (
+# BusyBox ash can skip an EXIT trap on normal return from a subshell.
+# Clean up explicitly and keep a separate handler for interrupted checks.
+test_chain() {
     scratch=T9_TEST_$$
+    probe_tool=$1 probe_table=$2
+    "$1" -t "$2" -N "$scratch" || return 1
+    trap 'unchain "$probe_tool" "$probe_table" "$scratch"; exit 1' HUP INT TERM
+    result=0
+    populate "$1" "$2" "$scratch" "$3" || result=1
+    unchain "$1" "$2" "$scratch" || result=1
     trap 'exit 1' HUP INT TERM
-    "$1" -t "$2" -N "$scratch" || exit 1
-    trap 'unchain "$1" "$2" "$scratch"' EXIT
-    populate "$1" "$2" "$scratch" "$3"
-)
+    return "$result"
+}
 
-test_route() (
+test_route() {
+    probe_family=$1 probe_default=$2
+    trap 'route_down "$probe_family" "$probe_default"; exit 1' HUP INT TERM
+    result=0
+    route_up "$1" "$2" && routed "$1" || result=1
+    route_down "$1" "$2"
     trap 'exit 1' HUP INT TERM
-    trap 'route_down "$1" "$2"' EXIT
-    route_up "$1" "$2" && routed "$1"
-)
+    return "$result"
+}
 
 # The LAN resolver is required for direct domains. On the little-endian
 # target /proc lists local IPv4 socket addresses in reverse byte order.
@@ -697,9 +707,13 @@ check() {
     fi
     [ $bad = 0 ] || die "required policy routing is unavailable"
     if [ "$mode" = probe ]; then
-        (run=$(mktemp -d /run/mifi.XXXXXX) || exit 1
-         trap 'rm -rf "${run:?}"' EXIT
-         prepare) || exit 1
+        work=$(mktemp -d /run/mifi.XXXXXX) || exit 1
+        trap 'rm -rf "${work:?}"; exit 1' HUP INT TERM
+        result=0
+        (run=$work; prepare) || result=1
+        rm -rf "${work:?}" || exit 1
+        trap 'exit 1' HUP INT TERM
+        [ "$result" = 0 ] || exit 1
     else
         prepare
     fi
