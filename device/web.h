@@ -30,6 +30,7 @@ typedef struct {
 } Identity;
 extern char authority[48];
 extern char rundir[256];
+int t9_about(struct in_addr ip, bool full);
 int transfer(int fd, void *buf, size_t n, bool write_it);
 int random_bytes(void *ctx, byte *p, size_t n);
 int identity(Identity *id, struct in_addr ip, bool create);

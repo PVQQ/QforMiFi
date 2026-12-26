@@ -263,6 +263,11 @@ class Hotspot:
         if action == 'stats':
             return (fields(self.stats) + 'client=192.0.2.3\t02:00:00:00:00:03\tPhone\n'
                     'client=192.0.2.4\t02:00:00:00:00:04\tTablet\n')
+        if action in ('t9info', 't9imei'):
+            assert self.status['model'] == 't9' and not body
+            result = dict(software='R717F21.FR.1311', firmware='R717F21.FR.M1311', web='R717F21.FR.A1311')
+            result.update({'imei': '000000000001234'} if action == 't9imei' else {'last4': '1234'})
+            return fields(result)
         if action == 'diagnose':
             return fields(dict(self.stats, service='ok', firewall='ok', route='unknown',
                                dns='ok', node='fail'))
@@ -337,7 +342,7 @@ def mobile(browser):
         path = req.url.removeprefix(base)
         if path in manage.ASSETS:
             name, kind = manage.ASSETS[path]
-            return route.fulfill(content_type=kind, path=manage.ROOT / 'web' / name)
+            return route.fulfill(content_type=kind, body=manage.asset_bytes(name))
         if path == '/favicon.ico':
             return route.fulfill(status=204)
         if not path.startswith('/ctl/') or req.method != 'POST':
@@ -582,6 +587,35 @@ def mobile(browser):
     for model in MODELS:
         s.status.update(model=model)
         click('refresh')
+        if model == 't9':
+            read = 't9 [data-action=t9info]'
+            expect(el(read)).to_be_visible()
+            expect(el('about')).to_be_hidden()
+            click(read)
+            expect(el('about')).to_contain_text('•••• 1234')
+            expect(el('about')).to_contain_text('R717F21.FR.A1311')
+            assert '000000000001234' not in page.content()
+            fits()
+            click('full')
+            expect(el('about')).to_contain_text('000000000001234')
+            assert '000000000001234' not in page.evaluate("JSON.stringify({...sessionStorage,...localStorage})")
+            page.clock.fast_forward(21000)
+            expect(el('about')).to_be_empty()
+            click(read)
+            click('full')
+            click('imeiHelp summary')
+            expect(el('about')).to_be_empty()
+            click('imeiHelp summary')
+            s.reject['t9info'] = 'unavailable'
+            click(read)
+            expect(el('t9Tip')).to_contain_text('Could not read')
+            expect(el('factory')).to_be_visible()
+            click('language')
+            expect(el('imeiHelp summary')).to_have_text('IMEI 与固件版本')
+            click('language')
+        else:
+            expect(el('t9')).to_be_hidden()
+            expect(el('about')).to_be_empty()
         if model == 'linkzone2':
             expect(el('imeiPath')).to_contain_text('white label')
             expect(el('factory')).to_be_hidden()
@@ -682,7 +716,7 @@ def mobile(browser):
 
 
 if __name__ == '__main__':
-    assets = {name: (manage.ROOT / 'web' / name).read_bytes() for name, _ in manage.ASSETS.values()}
+    assets = {name: manage.asset_bytes(name) for name, _ in manage.ASSETS.values()}
     size = sum(map(len, assets.values()))
     packed = sum(len(gzip.compress(asset)) for asset in assets.values())
     assert size <= 64 * 1024 and packed <= 32 * 1024, (size, packed)

@@ -23,7 +23,9 @@
 <a id="imei"></a>
 ## Where to find the IMEI
 
-In QforMiFi, expand **Tools → Where to find the IMEI** for your model. The factory dashboard has its own password. If the shortcut fails, use the factory address listed below for your model. QforMiFi does not read, store or change the IMEI. Keep the full number out of public screenshots.
+On a **Franklin T9**, select **Tools → IMEI and firmware → Read from T9**. This requests the regular About page locally when you tap the button. The first response contains only the last four digits and available R717 software, firmware and Web app versions. In HTTPS mode, **Show** requests the full number for 20 seconds. Closing the section or leaving the tab clears it. The number is excluded from logs, backups and browser storage. QforMiFi cannot change it.
+
+This reader has been tested with simulated responses only. If the firmware requires its own sign-in or uses a different response format, open the factory dashboard and use the table below. QforMiFi does not request the factory password. On other models, expand **Tools → Where to find the IMEI**. Keep the full number out of public screenshots.
 
 | Model and reference | Factory menu or label |
 |---|---|

@@ -26,6 +26,15 @@ STATUS = {'invalid': 400, 'auth': 403, 'busy': 409, 'conflict': 409,
           'version': 409, 'unavailable': 409}
 
 
+def asset_bytes(name):
+    """Send the same compact scripts from the laptop and the embedded manager."""
+    data = (ROOT / 'web' / name).read_bytes()
+    # Preserve line endings and avoid altering any multiline string.
+    if name.endswith('.js') and b'`' not in data and not re.search(rb'\\\r?\n', data):
+        data = re.sub(rb'(?m)^ *(?://[^\n]*)?', b'', data)
+    return data
+
+
 class Problem(Exception):
     """Only fixed error identifiers are passed to the browser."""
 
@@ -173,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.same_host() or self.path not in ASSETS:
             return self.reply(404, b'')
         name, kind = ASSETS[self.path]
-        self.reply(200, (ROOT / 'web' / name).read_bytes(), kind)
+        self.reply(200, asset_bytes(name), kind)
 
     def do_POST(self):
         try:
