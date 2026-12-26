@@ -464,6 +464,7 @@ async function run(name, payload) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
       if (name==='node') { link=result; return }
+      if (name==='put') clearSecret()
       if (hot && name==='update') { message='updated'; return }
       if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
@@ -505,6 +506,12 @@ async function run(name, payload) {
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
     failure = signing?.signal.aborted ? (signed?'timeout':'loginTimeout') : error(err,name)
+    if (name==='put' && $('confirm').open && failure!=='auth') {
+      set('issue',t(failure))
+      $('issue').hidden=false
+      failure=null
+      return
+    }
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
       return wipe()
@@ -525,6 +532,10 @@ async function run(name, payload) {
       clearTimeout(timer)
       signing = null
       $('password').value = ''
+    }
+    if (name==='put') {
+      $('confirm').inert=false
+      set('proceed',t('store'))
     }
     busy = writing = false
     render()
@@ -559,8 +570,10 @@ function readLink() {
     if (bytes(link)>8192) return
     let uri=link.split('#')[0], v=uri.startsWith('vless://')
     if (!v) {
-      if (!uri.startsWith('ss://') || uri.includes('?')) return
-      let s=uri.slice(5)
+      if (!uri.startsWith('ss://')) return
+      const [raw,opts='']=uri.slice(5).split('?')
+      if (opts.split('&').some(o=>o && !/^(type=(tcp|raw)|headerType=none|security=none|(v2ray-)?plugin=)$/.test(o))) return
+      let s=raw.replace(/\/$/,'')
       if (!s.includes('@')) s=decode(decodeURIComponent(s))
       const i=s.lastIndexOf('@')
       if (i<0) return
@@ -578,6 +591,10 @@ function readLink() {
     if (!host || !port || !key && !v) return
     if (v) {
       q=u.searchParams
+      const keys=[...q.keys()]
+      if (new Set(keys).size!==keys.length || keys.some(k=>!['type','security','encryption','flow','sni','fp','pbk','sid','spx','headerType'].includes(k)) ||
+          !/^(tcp|raw)?$/.test(q.get('type')||'') || ['encryption','headerType'].some(k=>q.get(k) && q.get(k)!=='none') ||
+          !/^\/?$/.test(q.get('spx')||'')) return
       key=decodeURIComponent(u.username)
       if (!key || q.get('security')!=='reality' || q.get('flow')!=='xtls-rprx-vision') return
     }
@@ -587,6 +604,7 @@ function readLink() {
     const input=el(l,options?'select':'input','')
     input.id=id
     input.autocomplete='off'
+    input.autocapitalize='off'
     if (options) for (const item of options.split(' ')) el(input,'option',item)
     if (val!=null) input.value=val
     return input
@@ -600,7 +618,7 @@ function readLink() {
   field('sni','SNI','SNI',q?.get('sni'))
   field('pbk','REALITY public key','REALITY 公钥',q?.get('pbk'))
   field('sid','Short ID','短 ID',q?.get('sid'))
-  field('fp','Fingerprint','指纹',q?.get('fp')||'chrome','chrome firefox safari random')
+  field('fp','Fingerprint','指纹',(q?.get('fp')||'chrome').toLowerCase(),'chrome firefox safari random')
   syncFields(false)
 }
 function syncFields(write) {
@@ -628,7 +646,14 @@ function syncFields(write) {
 $('link').oninput=readLink
 $('params').oninput=()=>syncFields(true)
 
+let expires, expiryTimer
+function expireEditor() {
+  if (expires && Date.now()>=expires) clearSecret()
+}
+document.addEventListener('visibilitychange',expireEditor)
 function clearSecret() {
+  clearTimeout(expiryTimer)
+  expires=0
   for (const k of ['password','current','secret','repeat','link','file','name']) $(k).value = ''
   $('params').replaceChildren()
   $('confirm').close()
@@ -651,6 +676,8 @@ function ask(name,n,link='') {
   if (!$('node').hidden) {
     $('link').value=link
     if (n) selected={...n,link}
+    expires=Date.now()+900000
+    expiryTimer=setTimeout(expireEditor,900001)
     readLink()
   }
   $('recommend').textContent = !info || info.recommend==='unknown' ? '' : t(info.recommend)
@@ -666,6 +693,7 @@ function ask(name,n,link='') {
   else $('confirm').querySelector('div:not([hidden]) > input')?.focus()
 }
 function validate() {
+  $('issue').hidden=true
   const link = value('link').trim(), name = value('name').trim(), pass = value('secret')
   const valid = /^(ss|vless):\/\/[^#\s]+(#.*)?$/.test(link) && bytes(link)<=8192
   $('linkError').hidden = !link || valid
@@ -715,7 +743,16 @@ $('edit').oninput = () => {
 }
 $('confirm').oninput = $('file').onchange = validate
 $('cancel').onclick = $('confirm').oncancel = clearSecret
-$('proceed').onclick = () => { submit(); clearSecret() }
+$('proceed').onclick = () => {
+  if (busy) return
+  const saving=!$('nameBox').hidden
+  if (saving) {
+    $('confirm').inert=true
+    set('proceed',t('waiting'))
+  }
+  submit()
+  if (!saving) clearSecret()
+}
 addEventListener('beforeunload', e => {
   if (dirty || writing) { e.preventDefault(); e.returnValue = true }
 })

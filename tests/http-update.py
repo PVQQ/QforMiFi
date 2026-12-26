@@ -1,5 +1,6 @@
 """Exercise a real HTTP update from the phone on the isolated hotspot network."""
 import http.client
+import os
 import secrets
 import sys
 import time
@@ -18,7 +19,9 @@ call('password', b'admin\n' + password)
 client.login(password)
 assert b'version=v1.4.1\n' in call('status')
 nodes, rules = call('nodes'), call('rules')
-link = call('node', b'1\n')
+# The old dashboard cannot read individual links. Compare with the original
+# installation fixture only after the new service has restarted.
+link = os.environ['TEST_NODE'].split('#')[0].encode() + b'\n'
 assert link.startswith(b'ss://') and link.strip() not in nodes
 job_id = call('update', expected=202).decode()
 deadline = time.monotonic() + 120

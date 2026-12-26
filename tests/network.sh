@@ -458,7 +458,7 @@ part 'authenticated HTTP update from v1.4.1, manager reload and sign-in'
 sed 's|https://github.com/PVQQ/QforMiFi/releases/latest/download|http://203.0.113.90:8000|' "$tmp/previous.sh" >"$base/update.sh"
 sed -i 's/^version=.*/version=v1.4.1/' "$base/qformifi"
 echo previous >"$run/web.sum"
-ip netns exec dev python3 http-update.py "$run" "$(sh "$pack/qformifi/qformifi" version)"
+TEST_NODE="$link" ip netns exec dev python3 http-update.py "$run" "$(sh "$pack/qformifi/qformifi" version)"
 is 'HTTP Update keeps the address, password, nodes and rules' $? 0
 is 'installs the new updater' "$(cmp -s "$pack/install.sh" "$base/update.sh" && echo yes)" yes
 rm "$tmp/web/QforMiFi-ss.tar.gz"
