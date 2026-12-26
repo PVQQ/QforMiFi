@@ -98,7 +98,7 @@ read_link() {
             if (length(pbk) != 43 || pbk ~ /[^A-Za-z0-9_-]/ || pbk !~ /[AEIMQUYcgkosw048]$/)
                 fail("invalid REALITY public key")
             if (length(sid) > 16 || length(sid) % 2 || sid ~ /[^0-9a-f]/) fail("invalid REALITY short ID")
-            if (fp !~ /^(chrome|firefox|safari|ios|android|edge|360|qq|random|randomized)$/)
+            if (fp !~ /^(chrome|firefox|safari|random)$/)
                 fail("unsupported REALITY fingerprint")
         }
         NR > 1 { fail("expected one server link") }

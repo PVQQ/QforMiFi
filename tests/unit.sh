@@ -76,7 +76,7 @@ reject_link() {
     fi
 }
 for option in type=ws type=grpc type=xhttp encryption=other headerType=http spx=%2Fcustom \
-    sid=0 sid=000000000000000000 sid=gg sid=%27 sid=%00 fp=unknown fp=%0a fp=chrome%27 \
+    sid=0 sid=000000000000000000 sid=gg sid=%27 sid=%00 fp=ios fp=android fp=edge fp=360 fp=qq fp=randomized fp=unknown fp=%0a fp=chrome%27 \
     flow=xtls-rprx-vision security=reality %73ni=example.org path=%2F alpn=h2; do
     reject_link "$vision&$option" "VLESS option $option"
 done

@@ -26,7 +26,7 @@ jobs:
           cache: false
       - name: Build and measure client
         run: |
-          gofmt -d xray
+          gofmt -l xray
           sh tools/build-xray.sh
           build/xray-amd64 --version
           wc -c qfort9/LICENSE*

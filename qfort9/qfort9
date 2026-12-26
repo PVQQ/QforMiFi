@@ -63,7 +63,7 @@ load() {
         case "$PUBLIC_KEY" in ''|*[!a-zA-Z0-9_-]*) die "invalid REALITY public key";; esac
         case "$SHORT_ID" in *[!a-fA-F0-9]*) die "invalid REALITY short ID";; esac
         case "$FINGERPRINT" in
-            chrome|firefox|safari|ios|android|edge|360|qq|random|randomized) ;;
+            chrome|firefox|safari|random) ;;
             *) die "unsupported REALITY fingerprint" ;;
         esac
     fi

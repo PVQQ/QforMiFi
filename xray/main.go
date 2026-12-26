@@ -25,9 +25,9 @@ import (
 
 type config struct {
 	Server, UUID, SNI, PublicKey, ShortID, Fingerprint string
-	Port                                              uint32
-	Probe, IPv6                                       bool
-	LAN, DNS, ACL                                     string
+	Port                                               uint32
+	Probe, IPv6                                        bool
+	LAN, DNS, ACL                                      string
 }
 
 var idPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -40,7 +40,12 @@ func (c config) validate() (*reality.Config, error) {
 	if c.Port < 1 || c.Port > 65535 || !idPattern.MatchString(c.UUID) {
 		return nil, errors.New("invalid port or UUID")
 	}
-	if !hostPattern.MatchString(c.SNI) || len(c.SNI) > 253 || tls.GetFingerprint(c.Fingerprint) == nil || c.Fingerprint == "" {
+	switch c.Fingerprint {
+	case "chrome", "firefox", "safari", "random":
+	default:
+		return nil, errors.New("unsupported REALITY fingerprint")
+	}
+	if !hostPattern.MatchString(c.SNI) || len(c.SNI) > 253 || tls.GetFingerprint(c.Fingerprint) == nil {
 		return nil, errors.New("invalid SNI or fingerprint")
 	}
 	pub, err := base64.RawURLEncoding.Strict().DecodeString(c.PublicKey)
