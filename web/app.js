@@ -22,8 +22,7 @@ const words = {
   update: ['Update', '在线更新'],
   server: ['Server', '当前节点'],
   switch: ['Switch server', '切换节点'],
-  reveal: ['Show', '显示'],
-  mask: ['Hide', '隐藏'],
+  unsaved: ['Not in server list','未保存到节点列表'],
   memory: ['Client memory', '客户端内存占用'],
   available: ['Free RAM', '可用内存'],
   storage: ['Free space on /data', '/data 可用空间'],
@@ -155,7 +154,7 @@ let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
 let info, rules, lastRead, action, message, failure, token, selected
 let signing, sample
-let dirty = false, busy = false, reveal = false, writing = false
+let dirty = false, busy = false, writing = false
 let signed = !hot, tab = 'home', mode = 'custom'
 let stats, nodes, checks, log, lastStats, polling, latency = {}
 // Keep only the local session token across reloads. Never save a server link.
@@ -197,9 +196,8 @@ function showStatus() {
   $('version').textContent = info?.version || ''
   $('time').textContent = lastRead?.toLocaleTimeString(zh ? 'zh-CN' : 'en-GB') || ''
   $('engine').textContent = !info ? '—' : info.engine === 'ss' ? 'Shadowsocks' : 'VLESS + REALITY + Vision'
-  $('address').textContent = !info?.server ? '—' : reveal ? info.server : '••••••••••••'
-  $('reveal').textContent = t(reveal ? 'mask' : 'reveal')
-  $('reveal').disabled = busy || !info?.server
+  $('serverName').textContent = info?.serverName==='' ? t('unsaved') : info?.serverName || ''
+  set('address',info?.server)
   for (const key of ['memory', 'available', 'storage']) {
     $(key).textContent = Number.isFinite(info?.[key]) ? info[key] + ' MiB' : '—'
   }
@@ -447,7 +445,6 @@ async function run(name, payload) {
   writing = !['refresh','discard','login','logs','diagnose','ping','node'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
-  reveal = false
   if (name==='diagnose' || tab!=='tools' || name==='restore') checks = null
   if (name==='logs' || tab!=='tools' || name==='restore') log = null
   if (name==='refresh') latency = {}
@@ -738,7 +735,6 @@ $('logout').onclick = () => dirty ? ask('logout') : run('logout')
 $('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')
 $('language').onclick = () => { zh=!zh; render() }
 $('refresh').onclick = () => run('refresh')
-$('reveal').onclick = () => { reveal=!reveal; showStatus() }
 $('edit').oninput = () => {
   if (message && !failure) { message=null; $('notice').hidden=true }
   editor()
@@ -760,7 +756,6 @@ addEventListener('beforeunload', e => {
 })
 addEventListener('pagehide', () => {
   clearSecret()
-  reveal = false
   if (hot) wipe()
   render()
 })

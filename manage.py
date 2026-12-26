@@ -80,14 +80,15 @@ def read_rules(raw):
 
 
 def read_status(raw):
-    lines = dict(line.split('=', 1) for line in raw.decode().splitlines() if '=' in line)
+    lines = dict(line.split('=', 1) for line in raw.decode().split('\n') if '=' in line)
     def mib(k):
         value = lines.get(k, '')
         return round(int(value) / 1024, 1) if value.isdecimal() else None
     data = {k: lines[k] for k in ('model', 'version', 'ipv6', 'active6', 'default', 'lan', 'boot', 'server')}
     require(data['model'] in MODELS and lines['engine'] in ('sslocal', 'xray'), 'unavailable')
     data.update({k: lines[k] == '1' for k in ('running', 'firewall', 'client')})
-    data.update(engine='ss' if lines['engine'] == 'sslocal' else 'xray',
+    data.update(serverName=lines.get('serverName'),
+                engine='ss' if lines['engine'] == 'sslocal' else 'xray',
                 memory=mib('rss'), available=mib('ram_available_kib'), storage=mib('data_free_kib'),
                 recommend=lines.get('engine_hint', 'unknown'))
     return data

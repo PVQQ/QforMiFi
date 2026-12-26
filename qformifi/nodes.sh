@@ -253,6 +253,16 @@ failover() {
 }
 
 case "$action" in
+    label)
+        # Match the entire active profile, including the key. Unlike list,
+        # a status read must not create the library or reset failover.
+        if [ ! -e "$db" ]; then printf 'Original\n'; exit 0; fi
+        [ -f "$db" ] || exit 7
+        validate "$db"
+        canonical <"$base/settings.conf" >"$work/current" || exit 7
+        awk -F '\t' 'NR==1 {cur=$0; next}
+            FNR>1 && $3==cur && $2 !~ /[[:cntrl:]]/ {print $2; exit}' "$work/current" "$db"
+        exit 0 ;;
     current) read_current; cat "$work/current"; exit 0 ;;
     check|import) import_data; exit 0 ;;
     list|node|put|remove|use|ping|auto|export|failover) initialize ;;

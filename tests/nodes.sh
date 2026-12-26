@@ -72,6 +72,8 @@ chmod 600 "$base/settings.conf"
 cp "$base/settings.conf" "$tmp/start"
 nodes current | sh "$base/update.sh" --parse >"$tmp/again"
 cmp "$tmp/start" "$tmp/again"
+# Reading the overview must not initialize a database or alter failover.
+[ "$(nodes label)" = Original ] && [ ! -e "$base/nodes.db" ] || exit 1
 printf 'auto\t0\n1\tOriginal\tss\t1\n' >"$tmp/list"
 nodes list >"$tmp/result"
 cmp "$tmp/list" "$tmp/result"
@@ -133,7 +135,9 @@ printf 3 | expect 0 use
 nodes current | sh "$base/update.sh" --parse >"$tmp/again"
 cmp "$base/settings.conf" "$tmp/again"
 nodes list | grep -q "^$(printf '3\tIPv6\txray\t1')$"
+[ "$(nodes label)" = IPv6 ]
 printf 3 | expect 0 remove
+[ -z "$(nodes label)" ]
 nodes list | grep -q IPv6 && exit 1
 nodes import <"$tmp/export"
 cmp "$tmp/export" "$base/nodes.db"
@@ -151,7 +155,10 @@ printf '1\n' | expect 0 use
 cmp "$tmp/start" "$base/settings.conf"
 printf '4\n' | expect 0 use
 nodes list | grep -q "^$(printf '4\tDifferent\tss\t1')$"
+# Same host and port as Original, but different credentials.
+[ "$(nodes label)" = Different ]
 printf '1\n' | expect 0 use
+[ "$(nodes label)" = Original ]
 rm -f "$run/applied"
 : >"$run/probes"
 "$base/qformifi" main &
@@ -197,6 +204,7 @@ nodes failover; nodes failover
 nodes failover
 [ "$(cat "$run/applied")" = "$pid" ]
 grep -q 'backup.example' "$base/settings.conf"
+[ "$(nodes label)" = 备用 ]
 echo primary.example >"$run/reachable"
 nodes failover; nodes failover; nodes failover
 [ "$(wc -l <"$run/applied")" = 1 ]

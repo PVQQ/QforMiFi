@@ -82,6 +82,11 @@ active6=block
 PASSWORD=test-secret
 '''
                 result = manage.read_status(raw.encode())
+                self.assertIsNone(result['serverName'])
+                name = '华盛顿=DC\u2028server=other:80'
+                named = manage.read_status((raw + 'serverName=' + name + '\n').encode())
+                self.assertEqual(named['serverName'], name)
+                self.assertEqual(named['server'], 'example.org:443')
                 self.assertNotIn('test-secret', str(result))
                 self.assertEqual(result['memory'], 2)
                 self.assertIsNone(result['storage'])

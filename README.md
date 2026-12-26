@@ -113,7 +113,7 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 
 <p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with server status, data usage and recent devices"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
 
-*Chrome previews with simulated data. The server address is masked.*
+*Earlier Chrome previews with simulated data. The current Overview shows the saved server name and full address with port immediately.*
 
 **Saved links.** Anyone who can sign in can read a server’s credentials. Change the default management password before sharing Wi-Fi. HTTP sends credentials in clear text. The editor fetches only the selected link and clears the fields when closed. The hotspot stores a normalized link and keeps the server name separately.
 
@@ -121,6 +121,7 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 
 | Task | What to expect |
 |---|---|
+| Identify the active server | Overview shows the saved name and full IP address or hostname with port. If no saved entry matches the active settings, the address remains visible with **Not in server list**. |
 | Check the connection | View client memory, firewall, IPv6 fallback reason, recent LAN clients and estimated traffic. Diagnostics check local services, DNS and the server TCP port when tools are available. Export a filtered event summary without raw logs. |
 | Edit a saved server | In **Servers → Edit**, the full saved link and key are visible. Paste a link or edit the address, port, cipher and password, or the VLESS UUID and REALITY settings. Choose **Save server**, then **Use** to apply. **Add server** also accepts individual fields. |
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
@@ -145,7 +146,7 @@ python3 manage.py --model t10
 
 Replace `t10` with your model. To specify the SSH gateway instead, use `python3 manage.py --host 192.168.0.1`. Authenticate in the terminal. Open the private URL it prints in a browser on **this computer**. Keep the terminal open and the URL private. The manager listens only on `127.0.0.1`, reuses one root SSH session and loads no external assets. This fallback works independently of the embedded Web service.
 
-- **Status** shows the model, client, firewall, IPv6 result and memory. Click Refresh for a new reading. The server address is masked until revealed. The API omits saved credentials.
+- **Status** shows the model, client, firewall, IPv6 result and memory. Click Refresh for a new reading. The saved name and full address with port appear immediately. The status API omits saved credentials.
 - **Routing rules** accepts up to 32 KiB per UTF-8 list. Saving checks the files and restarts a running service. A stopped service stays stopped. If another editor saved first, copy your draft elsewhere before discarding it and reloading. Larger lists can be edited over SSH.
 - **Switch server** accepts a single private link and starts the selected client. **Update** downloads the latest stable release on the hotspot and starts it. After a version change, reopen the manager from the matching release. Save or discard edits before using these controls.
 - Wait for changes to finish, then press Ctrl+C in the terminal to close the manager. The proxy continues running. After a disconnect, check status before retrying. If recovery fails, keep the device powered and check `/run/qformifi.*/old` or `/data/qformifi/.rules.*` privately over SSH. Backups may contain credentials.

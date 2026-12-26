@@ -23,6 +23,10 @@ panel_status() {
     printf 'version=%s\nmodel=%s\nboot=%s\n' "$version" "$(cat "$base/model")" "$(cat "$base/boot")"
     printf 'running=%s\nengine=%s\nclient=%s\nfirewall=%s\nrss=%s\n' "$service" "$engine" "$client" "$firewall" "$rss"
     printf 'ipv6=%s\nactive6=%s\ndefault=%s\nlan=%s\nserver=%s\n' "$IPV6" "${active:-unknown}" "$DEFAULT" "$LAN" "$endpoint"
+    # A busy or unavailable node store must not interrupt the status report.
+    if server_name=$(sh "$base/nodes.sh" label 2>/dev/null); then
+        printf 'serverName=%s\n' "$server_name"
+    fi
     . "$base/device.sh"
     resource_report
 }

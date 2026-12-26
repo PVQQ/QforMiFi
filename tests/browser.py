@@ -30,7 +30,7 @@ class Fixture:
         self.status = dict(version='v1.4.3', model='t9', running=True, engine='ss',
                            client=True, firewall=True, ipv6='auto', active6='proxy',
                            default='direct', lan='br0', boot='manual', memory=8,
-                           available=65, storage=12, recommend='ss', server='node.example:443')
+                           available=65, storage=12, recommend='ss', server='node.example:443', serverName='DC · 01')
 
     def call(self, name, data):
         manage.request_data(name, data)
@@ -109,13 +109,14 @@ def exercise(server, browser):
     expect(el('directCount')).to_have_text('2')
     expect(el('proxyCount')).to_have_text('1')
     expect(el('save')).to_be_disabled()
-    assert s.status['server'] not in page.content()
-    click('reveal')
+    expect(el('reveal')).to_have_count(0)
+    expect(el('serverName')).to_have_text('DC · 01')
     expect(el('address')).to_have_text(s.status['server'])
     fits()
     page.reload()
     ready()
-    assert s.status['server'] not in page.content()
+    expect(el('serverName')).to_have_text('DC · 01')
+    expect(el('address')).to_have_text('node.example:443')
     page.evaluate("location.hash = 'expired'")
     expect(el('notice')).to_contain_text('full URL')
     page.evaluate('value => location.hash = value', server.token)
@@ -267,7 +268,7 @@ class Hotspot:
         if action == 'job':
             return fields(dict(state=self.job, action=self.action, error=self.error))
         if action == 'status':
-            return fields(self.status)
+            return fields(dict(self.status, serverName=self.nodes[self.active][0] if self.active else ''))
         if action == 'stats':
             return (fields(self.stats) + 'client=192.0.2.3\t02:00:00:00:00:03\tPhone\n'
                     'client=192.0.2.4\t02:00:00:00:00:04\tTablet\n')
@@ -479,7 +480,10 @@ def mobile(browser):
     expect(el('recent')).to_have_text('Recent devices · 2')
     expect(el('usage')).to_contain_text('TCP and UDP passed')
     expect(el('engine')).to_have_text('VLESS + REALITY + Vision')
-    assert s.status['server'] not in page.content()
+    expect(el('serverName')).to_have_text('Seattle')
+    expect(el('address')).to_have_text('test.example:443')
+    expect(el('reveal')).to_have_count(0)
+    assert not s.reads
     screenshots('en')
     click('language')
     expect(el('recent')).to_have_text('近期设备 · 2')
@@ -511,7 +515,19 @@ def mobile(browser):
     s.job = 'done'
     click('refresh')
     expect(el('running')).to_have_text('Running')
+    s.nodes[1] = ('<b>Seattle=1</b>' + 'X' * 65, 'xray')
+    s.status['server'] = '[2001:db8:1111:2222:3333:4444:5555:6666]:65535'
+    click('refresh')
+    expect(el('address')).to_have_text(s.status['server'])
+    expect(el('serverName')).to_have_text(s.nodes[1][0])
+    expect(el('serverName b')).to_have_count(0)
+    fits()
+    s.nodes[1] = ('Seattle', 'xray')
+    s.status['server'] = 'test.example:443'
     s.active = 0
+    click('refresh')
+    expect(el('serverName')).to_have_text('Not in server list')
+    expect(el('address')).to_have_text(s.status['server'])
     go('nodes')
     expect(el('unlisted')).to_be_visible()
     s.active = 1
@@ -525,6 +541,9 @@ def mobile(browser):
     expect(el('list')).to_contain_text('35 ms')
     confirm('list .item:nth-child(2) .accent')
     assert s.active == 2
+    go('home')
+    expect(el('serverName')).to_have_text('Portland')
+    go('nodes')
     confirm('failover')
     assert s.auto == 1
     click('language')
@@ -707,6 +726,8 @@ def mobile(browser):
     click('proceed')
     assert s.password
     expect(el('login')).to_be_visible()
+    expect(el('serverName')).to_be_empty()
+    expect(el('address')).to_have_text('—')
     expect(el('current')).to_have_value('')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     login()

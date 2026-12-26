@@ -50,6 +50,7 @@ client.login(password)
 status = call('status')
 assert b'model=t9\n' in status and b'running=1\n' in status
 assert f'version={sys.argv[2]}\n'.encode() in status
+assert b'serverName=Original\n' in status and b'server=' + link.rsplit(b'@', 1)[1] in status
 assert call('nodes') == nodes and call('rules') == rules
 assert call('node', b'1\n') == link
 call('logout')
