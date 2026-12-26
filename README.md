@@ -102,7 +102,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 3. Each hotspot creates its own self-signed certificate. Before entering a password, compare its fingerprint with the installer output or `/data/qformifi/qformifi web status` over trusted SSH. If you cannot verify it, or it changes unexpectedly, stop and use the [SSH manager](#local-manager). A different LAN address generates a new certificate.
 4. Sign in with the **QforMiFi Web password**. Before sharing Wi-Fi, choose a password in **Tools → Backup & security → Change password**. Use 1–128 UTF-8 bytes without control characters. Single digits, spaces and non-English text are allowed. You can bookmark the page or use **Add to Home Screen** in Safari or Chrome if available. Save only the address. The interface works in English and Chinese, follows the system theme and loads directly from the hotspot.
 
-<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with traffic, server, battery and LTE information"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.1/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
+<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with server status, data usage and recent devices"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
 
 *Chrome previews with simulated data. The server address is masked.*
 
@@ -111,6 +111,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 | Task | What to expect |
 |---|---|
 | Check the connection | View client memory, firewall, IPv6 fallback reason, recent LAN clients and estimated traffic. Diagnostics check local services, DNS and the server TCP port when tools are available. Export a filtered event summary without raw logs. |
+| Find the IMEI | Open **Tools → Where to find the IMEI** for [model-specific instructions](docs/access.md#imei). The number stays on the factory dashboard or label. |
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |
@@ -118,7 +119,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 | Update | Save or discard drafts first. The hotspot downloads the stable release and starts routing. Accepted tasks continue if Wi-Fi drops. Reopen the page and check status and version before retrying. A manager restart clears job history and requires another sign-in. |
 
 - **Privacy.** Five failed logins pause authentication for one minute. Up to four sessions are supported. Sessions expire after 15 minutes without requests or eight hours in total. Sign out on shared phones. Changing the password invalidates sessions. If you lose it, run `/data/qformifi/qformifi web reset` from an authorized shell. This cannot recover a forgotten backup password.
-- **Readings.** Usage counts both directions on the detected cellular interface from the first sample, using the hotspot’s calendar day and month. Totals are saved about hourly and at day changes. Reboots can lose recent traffic. Use your carrier for billing. ARP and DHCP show recent devices, including some that may have left. Battery, charging, temperature and radio readings depend on firmware. Missing values are unavailable. Disabling the Web service also stops background sampling and failover.
+- **Readings.** Usage counts both directions on the detected cellular interface from the first sample, using the hotspot’s calendar day and month. Totals are saved about hourly and at day changes. Reboots can lose recent traffic. Use your carrier for billing. ARP and DHCP show recent devices, including some that may have left. Disabling the Web service also stops background sampling and failover.
 - **If recovery fails**, keep the hotspot powered. Check `/run/qformifi/snapshot.*/old`, `/run/qformifi.*/old` and `/data/qformifi/.rules.*` over trusted SSH. These private copies may contain credentials. A reboot clears RAM backups.
 
 ## Local manager

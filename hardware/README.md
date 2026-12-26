@@ -4,9 +4,7 @@
 
 **The initial v1.4.1 database contains zero physical reports.** Simulation covers Shadowsocks (`ss`), Xray with VLESS + REALITY + Vision (`xray`) and automatic IPv6 on all six profiles. A physical report describes one model, build, release and client. Counts include failed installations. They do not establish a success rate or certify other firmware.
 
-**Phone check.** Verify the certificate and sign in on the main Wi-Fi. Test reopening the page with the proxy stopped, LTE disconnected and after a reboot. In manual mode run `web on` first. Check how missing readings appear. Keep addresses, device lists, passwords, fingerprints and backups private. The report tool records only its listed checks.
-
-**Firmware readings.** Battery data comes from `/sys/class/power_supply`. For cellular data the manager reads `signal_dbm`, `operator_name` and `network_type` in the default cellular interface’s `device` directory. If a firmware exposes these elsewhere, a trusted local adapter can write the same three fields as separate `key=value` lines in `/run/qformifi/radio`. Restrict writes to root. Only the first 512 bytes are read. Omit unavailable fields and never include IMEI, IMSI or SIM identifiers.
+**Phone check.** Verify the certificate and sign in on the main Wi-Fi. Test reopening the page with the proxy stopped, LTE disconnected and after a reboot. In manual mode run `web on` first. Check the traffic and recent devices sections. Keep the IMEI, addresses, device lists, passwords, fingerprints and backups private. The report tool records only its listed checks.
 
 Run the following from the project or extracted package on a computer with Python 3.8 or newer. No third-party modules or uploads are involved.
 
