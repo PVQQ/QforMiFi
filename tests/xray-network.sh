@@ -68,6 +68,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$name" -addext "sub
 ip netns exec srv openssl s_server -accept 127.0.0.1:9443 -www -quiet -tls1_3 -groups X25519 \
     -alpn h2,http/1.1 -cert "$tmp/cert" -key "$tmp/key" >"$tmp/target.log" 2>&1 &
 ip netns exec net python3 xray-net.py https "$tmp/cert" "$tmp/key" &
+# Xray's server blocks documentation ranges by default. Allow only the
+# simulated web subnets in this isolated namespace.
 cat >"$tmp/server.json" <<JSON
 {
   "log":{"loglevel":"warning"},
@@ -78,7 +80,9 @@ cat >"$tmp/server.json" <<JSON
       "target":"127.0.0.1:9443","privateKey":"$private","serverNames":["$name"],"shortIds":["$sid"]
     }}
   }],
-  "outbounds":[{"protocol":"freedom"}]
+  "outbounds":[{"protocol":"freedom","settings":{"firewall":[
+    {"action":"allow","ip":["203.0.113.0/24","2001:db8:3::/64"]}
+  ]}}]
 }
 JSON
 ip netns exec srv "$tmp/server" run -test -c "$tmp/server.json"
