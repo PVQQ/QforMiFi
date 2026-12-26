@@ -1,7 +1,9 @@
 """Device-side integration from the CI phone namespace, pinned to the installer."""
+import http.client
 import os
 import re
 import secrets
+import socket
 import sys
 import time
 from pathlib import Path
@@ -25,7 +27,20 @@ assert original not in call('nodes') + call('status')
 for invalid in (b'0\n', b'01\n', b'13\n', b'1\n2\n'):
     call('node', invalid, 400)
 call('node', b'12\n', 409)
-call('node', b'1\n', 400, headers={'Origin': 'https://unrelated.example'})
+# A bad Origin is rejected before the server reads the body. Send the valid ID
+# with the headers in one TLS record to avoid a reset from unread pending data.
+with socket.create_connection((https.HOST, client.port), timeout=10) as sock:
+    with client.context.wrap_socket(sock, server_hostname=https.HOST) as tls:
+        tls.sendall(('POST /ctl/node HTTP/1.1\r\n'
+                     f'Host: {https.HOST}:{client.port}\r\n'
+                     'Origin: https://unrelated.example\r\n'
+                     f'X-QforMiFi-Token: {client.token}\r\n'
+                     'Content-Type: application/octet-stream\r\n'
+                     'Content-Length: 2\r\n\r\n1\n').encode())
+        with http.client.HTTPResponse(tls) as response:
+            response.begin()
+            assert response.status == 400 and response.read() == b'invalid'
+            assert response.getheader('Cache-Control') == 'no-store'
 # Editing the active saved entry changes only the library until Use.
 edited = original.rsplit(b':', 1)[0] + b':8443'
 call('put', b'1\tEdited\t' + edited + b'\n')
