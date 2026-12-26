@@ -6,6 +6,8 @@ QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spo
 
 **安装需要热点的 root 权限。** 已有授权的 SSH 或本机 root Shell，可直接[预检和安装](#安装)。只有网页权限时，可先看[登录与运营商解锁](docs/access.zh-CN.md)或用[下游路由器](docs/hotspots.zh-CN.md#lte)。换卡解锁不会开启 SSH。
 
+**已安装？** 手机连主 Wi-Fi，打开安装器显示的 [HTTPS 管理页](#手机管理)。日常管理无需电脑或外网。
+
 ## 机型与协议
 
 点击机型查看 Wi-Fi、管理页初始密码、版本、重置和换卡说明。另见 [T9 固件时间线](docs/hotspots.zh-CN.md#r717)。**✓ 表示该机型配置通过模拟网络测试，六款均待实机验证。** RT410 要按原运营商区分 T10 和 A10。
@@ -32,18 +34,18 @@ QforMiFi 在 Linux 随身热点上为连接它的设备分流。默认只有 Spo
 
 ## 安装
 
-**下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建后的 Xray 文件。
+**下载发行文件。** 在线安装请在 Mac 或 Linux 电脑的空目录中下载 [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh)。离线安装请下载 [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi.tar.gz) 和 [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/SHA256SUMS)，[校验后解压](#离线安装与回退)，进入解压目录并跳过下方的下载命令。GitHub 的 **Source code** 和 **Code → Download ZIP** 缺少构建好的管理服务和 Xray。
 
-**首次安装** · 电脑连接热点主 Wi-Fi，确认 LTE 直连正常。v1.3.0 在六款机型上统一使用 `/data/qformifi` 和 `/run/qformifi`，按全新安装处理。若曾安装早期版本，请先用原版卸载命令清理，不会自动迁移配置。
+**首次安装**　连接热点主 Wi-Fi，确认 LTE 直连正常。六款机型都使用 `/data/qformifi` 和 `/run/qformifi`。从 v1.3.0 升级可在热点授权终端运行 `/data/qformifi/qformifi update`，保留配置并记下新密码。旧管理页升级后若看不到密码，请运行 `/data/qformifi/qformifi web reset`。更早版本目录不同，请先用原版卸载命令清理。
 
 ### 安装向导
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
 MIFI_LANG=zh sh install.sh --wizard
 ```
 
-确认 SSH 地址并核对主机密钥。向导读取机型和可用资源，询问启动方式，根据粘贴的私密链接识别协议。核对摘要并确认后，才会预检并安装。读取信息和安装时可能各需一次 SSH 认证。语言默认跟随终端，可用 `MIFI_LANG=zh` 或 `MIFI_LANG=en` 指定。在热点本机可用 `sh install.sh --local --wizard`。能通过 SSH 管理热点的电脑，装好后可打开[本地管理页](#本地管理页)。
+确认 SSH 地址并核对主机密钥。向导读取机型和可用资源，询问启动方式，根据粘贴的私密链接识别协议。核对摘要并确认后，才会预检并安装。读取信息和安装时可能各需一次 SSH 认证。语言默认跟随终端，可用 `MIFI_LANG=zh` 或 `MIFI_LANG=en` 指定。在热点本机可用 `sh install.sh --local --wizard`。装好后记下终端显示的地址、密码和指纹，按[手机管理](#手机管理)登录。
 
 推荐引擎时会计入替换原客户端压缩包可释放的空间。界面显示的剩余空间仍为当前实测值。数值供选型参考，实际安装空间由预检根据文件计算。
 
@@ -59,7 +61,7 @@ MIFI_LANG=zh sh install.sh --wizard
 向导安装成功后可跳过本节。将示例中的 `t10` 换成[机型表](#机型与协议)中对应的值。
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.3.0/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -82,12 +84,40 @@ sh install.sh
 - 安装器可以识别明确的机型标识。只检测到 RT410 时，需按原运营商选择 T10 或 A10。只显示芯片型号时请核对标签并指定机型。与已识别机型或历史记录冲突时会退出。
 - SSH 默认连接 `192.168.0.1`，明确选择 A10 时用 `mobile.hotspot`，Turbo Hotspot 2 用 `hotspot.webui`。若地址不同，预检前运行 `export MIFI_HOST=192.168.1.1` 并换成实际地址。
 - 默认从 SSH 连接地址或唯一的私网接口选取主 LAN。若无法确定，核对主 Wi-Fi 网关所属接口，再用例如 `export MIFI_LAN=br0` 指定。保留已安装的接口，除非明确指定新值。
-- 默认使用 SysV 自启。固件没有可用的 `update-rc.d` 或启动目录只读时，预检前运行 `export MIFI_BOOT=manual`。手动模式安装后会启动服务并取消原有自启。设备重启后要运行 `/data/qformifi/qformifi start`。升级会沿用选择，设为 `sysv` 可切回。
+- 默认使用 SysV 自启。固件没有可用的 `update-rc.d` 或启动目录只读时，预检前运行 `export MIFI_BOOT=manual`。手动模式安装后会启动服务并取消原有自启。设备重启后分别运行 `/data/qformifi/qformifi web on` 和 `/data/qformifi/qformifi start`。升级会沿用选择，设为 `sysv` 可切回。
 - 已在热点的 root Shell 中时，可将完整包放在空间充足的临时目录，进入包目录并设置机型。先运行 `MIFI_ENGINE=xray sh install.sh --local --check`（也可选 `ss`），再运行 `sh install.sh --local`，无需从电脑发起 SSH。
 
 安装后重新连接热点。在热点运行 `/data/qformifi/qformifi status`，确认服务和选中的客户端（`sslocal` 或 `xray`）均在运行，防火墙显示 `set`。用名单内外的网站分别测试分流。
 
+## 手机管理
+
+1. **保存安装结果，别把终端截图发给别人。** 安装器会显示 HTTPS 地址、随机管理密码和证书 SHA-256 指纹。密码只在生成时显示一次。此后可以关掉电脑。
+2. 手机连热点的**主 Wi-Fi**，在浏览器打开安装器显示的完整地址，例如 `https://192.168.0.1:8443/`。服务在 8443 到 8452 中选择第一个空闲端口。原厂管理页的地址和密码保持不变。
+3. 每台热点各自生成自签名证书。输入密码前，请把浏览器显示的证书指纹与安装结果核对，也可通过可信 SSH 运行 `/data/qformifi/qformifi web status` 查看。无法核对或指纹意外变化时，先用[电脑端 SSH 管理](#本地管理页)。热点的 LAN 地址变化后会重新生成证书。
+4. 用 **QforMiFi 管理密码**登录，在「备份与安全」中修改密码。可收藏网址，或在 Safari、Chrome 菜单提供「添加到主屏幕」时添加快捷方式。只保存网址。页面支持中英文，深浅配色跟随系统，所有资源均由热点提供。
+
+<p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/phone-zh.png" width="26%" alt="手机主页显示流量、节点、电池和蜂窝网络"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/v1.4.0/docs/screens/desktop-zh.png" width="71%" alt="电脑浏览器打开同一热点的管理页"></p>
+
+*Chrome 截图使用模拟数据，节点地址已遮挡。*
+
+**断网时也能管理。** 停止代理后恢复直连，管理页仍可用。LTE 中断时，即使手机提示无互联网，也请保持连接热点 Wi-Fi。服务绑定所选 LAN 的私网 IPv4 地址，只接受该接口同子网的连接。若访客和主 Wi-Fi 共用网桥与子网，访客也可能看到登录页。请在固件中隔离访客或关闭管理服务。不要把端口转发至公网。端口被占满或固件无法运行管理服务时，代理仍可独立运行。
+
+| 想做什么 | 操作和注意事项 |
+|---|---|
+| 检查网络 | 查看客户端内存、防火墙、IPv6 回退原因、近期设备和估算流量。诊断会在工具可用时检查本地服务、DNS 和节点 TCP 端口。可导出筛选后的事件摘要，不含原始日志。 |
+| 切换节点 | 最多保存 12 个节点。快速切换不会自动保存新链接。同协议切换无需下载程序。跨协议需要联网下载另一客户端并留足空间。切换后会启动分流。 |
+| 自动故障切换 | 先启用已保存的节点，再添加同协议、不同地址或端口的备用节点。有移动网络路由时，约每分钟检测一次，连续三次 TCP 连接失败才尝试可连通的备用节点。切换后等五分钟再检测。TCP 延迟无法验证账号、UDP 或实际网速。 |
+| 修改分流 | 点选 Spotify、YouTube、Netflix、Disney+、Google 或 ChatGPT，核对域名后保存。全局代理和全局直连会把原名单保留为注释。本地地址和 IPv6 策略仍然生效。要完全绕过客户端，请停止代理。 |
+| 备份与恢复 | 妥善保管加密的 `.qfm` 文件，另存独立的备份密码。两类密码均为 12 至 128 个 UTF-8 字节。恢复会覆盖当前链接、节点库、故障切换偏好、默认策略、IPv6 和两份名单。本机 DNS、管理密码、流量累计和自启设置保持不变。跨协议恢复需要下载。原先停用的代理保持停用。 |
+| 在线更新 | 先保存或放弃草稿。热点下载稳定版并启动分流。已受理的任务在手机断开 Wi-Fi 后仍会继续。重新打开页面，先确认状态和版本再决定是否重试。管理服务重启会清空任务记录，需要重新登录。 |
+
+- **账号安全**　连续五次登录失败后暂停认证一分钟。最多四个会话，每个会话 15 分钟无请求或累计八小时后过期。共用手机请主动退出。修改密码会让已有会话失效。忘记管理密码时，可在授权终端运行 `/data/qformifi/qformifi web reset`。备份密码遗失后无法找回。
+- **统计口径**　从首次采样起，按热点的本地日期和自然月累计所识别蜂窝接口的上下行流量。约每小时和跨日时写入闪存，重启可能丢失最近的用量。计费以运营商为准。近期设备来自 ARP 和 DHCP，可能包括已离线设备。信号、运营商、网络制式、电量、充电和电池温度取决于固件能否提供读数。关闭管理服务也会暂停后台统计与自动故障切换。
+- **自动恢复失败时**　保持热点通电，通过可信 SSH 检查 `/run/qformifi/snapshot.*/old`、`/run/qformifi.*/old` 和 `/data/qformifi/.rules.*`。这些副本可能含凭据，重启会清除内存中的备份。
+
 ## 本地管理页
+
+**电脑端 SSH 备用方案。** 热点端 HTTPS 不可用或已关闭时仍可使用，功能限于状态、服务控制、规则、单链接切换和更新。
 
 下载与热点版本一致的[完整发行包并校验解压](#离线安装与回退)。在装有 Python 3.9+ 和 OpenSSH 的 Mac 或 Linux 电脑上连接热点主 Wi-Fi，进入解压目录运行
 
@@ -95,7 +125,7 @@ sh install.sh
 python3 manage.py --model t10
 ```
 
-将 `t10` 换成对应机型。也可用 `python3 manage.py --host 192.168.0.1` 指定实际 SSH 地址。在终端完成认证，用**这台电脑**的浏览器打开打印出的私密链接。保持终端运行，请勿分享链接。管理页只监听电脑的 `127.0.0.1`，复用一条 root SSH 连接，所有资源均在本地。热点无需安装 Python、常驻 Web 服务或开放新端口。
+将 `t10` 换成对应机型。也可用 `python3 manage.py --host 192.168.0.1` 指定实际 SSH 地址。在终端完成认证，用**这台电脑**的浏览器打开打印出的私密链接。保持终端运行，请勿分享链接。管理页只监听电脑的 `127.0.0.1`，复用一条 root SSH 连接，所有资源均在本地。备用方案不依赖热点端管理服务。
 
 - **状态**显示机型、客户端、防火墙、IPv6 检测结果和内存。点刷新获取最新读数。节点地址默认遮挡，可手动显示。接口不返回已保存的凭据。
 - **分流规则**支持两份 UTF-8 名单，每份最多 32 KiB。保存时先校验，再重启运行中的服务。原来已停止的服务会保持停止。若其他页面抢先保存，请先另存草稿，再放弃修改并重新加载。更大的名单可通过 SSH 编辑。
@@ -170,23 +200,30 @@ example.org
 |---|---|
 | `version` / `status` | 查看版本，或查看运行状态、内存、防火墙和最近日志。 |
 | `check` | 检查配置、名单、系统工具、路由和内核支持。 |
+| `web status` / `web reset` | 查看管理地址和证书指纹，或重置密码并启动管理页。 |
+| `web off` / `web on` | 单独关闭或开启管理服务，升级和重启保留选择。 |
+| `nodes list` | 只列出节点名称、编号、协议和选中状态，以及自动切换偏好。 |
 | `log` | 查看现有启动日志和运行日志。 |
 | `restart` | 重启并应用修改。 |
 | `stop` / `start` | 临时恢复直连，直到下次启动或重启设备。用 start 可立即恢复分流。 |
 | `update` | 下载并校验最新稳定版，保留机型、配置和名单。 |
-| `uninstall` | 停止分流，取消开机自启。程序文件和密码仍保留在设备上。 |
+| `uninstall` | 停止代理和管理服务，取消开机自启。程序文件和密码仍保留在设备上。 |
 | `purge` | 输入 `DELETE` 确认后删除整个 /data/qformifi 目录，包括配置和自行添加的文件。 |
 
-从 v1.3.0 更新时，若更新失败，安装器会尝试恢复原文件、运行状态和自启状态。若仅注册自启失败（退出码 3），新版会继续运行。请清理根分区空间并在重启之前重新安装。
+若更新失败，安装器会尝试恢复原文件、运行状态和自启状态。若仅注册自启失败（退出码 3），新版会继续运行。请清理根分区空间并在重启之前重新安装。
 
 ## 离线安装与回退
 
-从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.3.0 为例，下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
+如果确定只需要一种协议，可选 [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-ss.tar.gz) 或 [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.0/QforMiFi-xray.tar.gz)。把下方校验与解压命令中的文件名一起换掉。两种精简包均含热点管理页。在线安装已知协议或从 v1.4.0 更新时会优先下载单协议包。向导尚未确定协议时使用完整包。
+
+回退至 v1.3.0 前请先在热点运行 `/data/qformifi/qformifi web off` 并妥善保存备份。旧版不提供热点管理页，也不会恢复节点库。
+
+从[版本列表](https://github.com/PVQQ/QforMiFi/releases)选择适用于本机的版本。以 v1.4.0 为例，下载 `QforMiFi.tar.gz` 和 `SHA256SUMS` 到空目录。macOS 请将 `sha256sum` 换为 `shasum -a 256`。
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.3.0
+cd QforMiFi-v1.4.0
 ```
 
 进入解压目录，运行向导或按手动步骤安装。要重装目录结构相同的已知可用版本，请用该版本的校验文件和安装器。请私下备份配置和名单。校验能发现下载损坏，无法独立证明发布者身份。
@@ -203,14 +240,17 @@ cd QforMiFi-v1.3.0
 
 在 Linux 的仓库根目录运行 `sh build.sh`，从固定的上游版本重新生成 ARM 版 Shadowsocks 客户端压缩包。若要从 `tools/probe6.c` 重建 IPv6 探测程序，请在 Ubuntu 24.04 上准备 `gcc-arm-linux-gnueabihf`、`make`、`curl`、`sha256sum`、`tar` 和 `gzip`，运行 `sh tools/build-probe6.sh`。脚本会校验 musl 1.2.6 并静态编译，生成 `build/probe6.gz`。热点上无需安装编译器。
 
-从源码仓库打包前需先构建 Xray。在装有 Go 1.27.4、Git、gzip 和 Python 3 的 Linux 上运行
+打包前需要构建管理服务和 Xray。沿用上面的交叉编译工具，另装 Go 1.27.4、Git、bzip2 和 Python 3。管理服务脚本校验 Mbed TLS 3.6.8 源码，将网页嵌入静态 ARMv7 程序。
 
 ```sh
+sh tools/build-web.sh
 sh tools/build-xray.sh
 sh package.sh
 ```
 
 脚本会拉取固定的 [Xray-core v26.12.22 源码](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349)，测试本仓库 `xray/` 下的客户端，并构建 ARMv7 和 x86-64 程序。`build/release` 中的发行包包含两种压缩后的 ARM 客户端，离线安装请使用发行包。
+
+本机安装 GCC 后可运行 `sh tools/build-web.sh native` 和 `python3 tests/https.py --browser` 测试真实 HTTPS。浏览器测试需要 Playwright 和 Chrome。用 `sh tests/nodes.sh`、`sh tests/snapshot.sh`、`sh tests/insights.sh` 和 `sh tests/web-service.sh` 检查各项功能。
 
 无需 root 即可运行 `sh tests/unit.sh`、`sh tests/wizard.sh`、`sh tests/panel.sh`、`python3 tests/manager.py` 和 `python3 tests/hardware.py`。`python3 tests/browser.py` 通过 Playwright 和 Chrome 操作模拟热点页面。请仅在两台独立、可销毁的虚拟机中分别运行 `tests/network.sh` 和 `tests/xray-network.sh`。两者会改动网络和启动配置，Shadowsocks 测试还会更改 root 登录设置并验证 SSH 管理。
 
@@ -218,4 +258,4 @@ sh package.sh
 
 ## 许可
 
-项目使用 [MIT 许可证](LICENSE)。随包提供 [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 和 [domain-list-community](https://github.com/v2fly/domain-list-community) 的 Spotify 域名列表。IPv6 探测程序静态链接 musl。Xray-core 采用 [MPL 2.0](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/LICENSE)。发行包附带 `qformifi/LICENSE.Xray`、`qformifi/LICENSES.xray.gz` 和其他上游许可证。
+项目使用 [MIT 许可证](LICENSE)。随包提供 [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) v1.25.0 和 [domain-list-community](https://github.com/v2fly/domain-list-community) 的 Spotify 域名列表。管理服务和 IPv6 探测程序静态链接 musl。管理服务使用 [Mbed TLS](qformifi/LICENSE.mbedtls)。Xray-core 采用 [MPL 2.0](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/LICENSE)。发行包附带 `qformifi/LICENSE.Xray`、`qformifi/LICENSES.xray.gz` 和其他上游许可证。

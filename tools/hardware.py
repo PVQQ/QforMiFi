@@ -48,7 +48,7 @@ def validate(run):
                 and not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", value),
                 "Use a public firmware or board version code only.")
     require(isinstance(run["version"], str) and re.fullmatch(r"v[0-9]{1,3}(\.[0-9]{1,3}){2}", run["version"]),
-            "Use a numbered QforMiFi version, e.g. v1.3.0.")
+            "Use a numbered QforMiFi version, e.g. v1.4.0.")
     tests = run["tests"]
     require(type(tests) is dict and "install" in tests and tests.keys() <= set(TESTS)
             and all(x in ("pass", "fail") for x in tests.values()), "Check the test names and outcomes.")

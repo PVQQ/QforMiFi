@@ -20,7 +20,7 @@ HOST = '127.0.0.1'
 API = r"""#!/bin/sh
 set -eu
 case "$1" in
-    status) printf 'model=t9\nversion=v1.4.0\nengine=sslocal\nrunning=1\nrss=8192\n' ;;
+    status) printf 'model=t9\nversion=v1.4.0\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
     stats) printf 'rxRate=100\nbattery=unknown\ncharging=0\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     rules) cat rules ;;
@@ -174,6 +174,21 @@ def browser_test(origin, password, run):
 
     chrome = os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     with sync_playwright() as playwright, playwright.chromium.launch(executable_path=chrome) as browser:
+        # Also exercise the actual embedded page with its real CSP and TLS
+        # responses. Only the shell backend is a fixture for this login.
+        mobile = browser.new_page(ignore_https_errors=True, viewport={'width': 360, 'height': 760})
+        errors = []
+        mobile.on('pageerror', lambda e: errors.append(str(e)))
+        mobile.goto(origin + '/')
+        mobile.locator('#password').fill(password.decode())
+        mobile.locator('#login button').click()
+        mobile.locator('#home').wait_for(state='visible', timeout=12000)
+        assert mobile.locator('#model').text_content() == 'Franklin T9'
+        assert mobile.locator('#version').text_content() == 'v1.4.0'
+        mobile.locator('#logout').click()
+        mobile.locator('#login').wait_for(state='visible')
+        assert not errors, errors
+        mobile.close()
         page = browser.new_page(ignore_https_errors=True)
         # Only the shipped adapter is under test. Keep the UI's own polling
         # out of this session and restrict browser requests to the test server.

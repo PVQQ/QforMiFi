@@ -4,7 +4,7 @@
 
 ## Choose a device
 
-**All six QforMiFi v1.3.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10. Select a model value for sign-in, reset and carrier unlock instructions.
+**All six QforMiFi v1.4.0 profiles are simulation targets.** Hardware and firmware still need testing. Check the label and original carrier. Several products use MDM9207, and RT410 alone cannot distinguish T10 from A10. Select a model value for sign-in, reset and carrier unlock instructions.
 
 | Hotspot | Model | Original carrier | `MIFI_MODEL` |
 |---|---|---|---|
@@ -27,7 +27,7 @@ ssh my-hotspot 'sh -s' < tools/hotspot-check.sh
 
 The script runs without root and reports architecture, storage, RAM, startup directory, missing tools and whether `bridge0`, `br0`, `br-lan`, `wlan0` and `ap0` exist. It reads no passwords, changes no rules and uploads nothing. Unavailable figures show as `unknown`. Even with `missing_tools=none`, the kernel may lack features.
 
-The **installer test** requires authorized root access. Connect to the main Wi-Fi and open a verified v1.3.0 package. Replace the T10 example with your model and SSH address.
+The **installer test** requires authorized root access. Connect to the main Wi-Fi and open a verified v1.4.0 package. Replace the T10 example with your model and SSH address.
 
 ```sh
 MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
@@ -36,12 +36,12 @@ MIFI_MODEL=t10 MIFI_HOST=192.168.0.1 MIFI_ENGINE=xray sh install.sh --check
 Choose `MIFI_ENGINE=xray` for VLESS + REALITY + Vision or `MIFI_ENGINE=ss` for Shadowsocks. On the hotspot itself, use `MIFI_MODEL=t10 MIFI_ENGINE=xray sh install.sh --local --check` for example. This checks available space, runs the selected program, checks for an IPv4 UDP port 53 listener on the LAN and tests TPROXY in temporary firewall chains. When the service is stopped it also tests policy routing. It skips installation and needs no server link. Test DNS resolution, LTE and server connectivity separately.
 
 - Set `MIFI_LAN=br0` only if `br0` holds the main Wi-Fi gateway address. Avoid guest networks and the LTE uplink.
-- Without writable SysV startup, set `MIFI_BOOT=manual`. Installation starts the service and disables previous QforMiFi autostart. Run `/data/qformifi/qformifi start` after each reboot.
+- Without writable SysV startup, set `MIFI_BOOT=manual`. Installation starts the service and disables previous QforMiFi autostart. Run `/data/qformifi/qformifi start` after each reboot. To enable phone access, also run `/data/qformifi/qformifi web on`.
 - Check the reported model and LAN. Keep the same device and network options for installation. The [server link](../README.md#server-links) selects the installed client. Only one client is kept in `/data/qformifi`. If Xray needs more space than you have, stay with Shadowsocks.
 
 ## Check IPv6 after installation
 
-All six models default to `IPV6='auto'` on a fresh v1.3.0 install. Both clients use the same IPv6 checks. Upgrading keeps your existing mode. Follow the [automatic IPv6 guide](../README.md#automatic-ipv6) to switch.
+All six models default to `IPV6='auto'` on a fresh v1.4.0 install. Both clients use the same IPv6 checks. Upgrading keeps your existing mode. Follow the [automatic IPv6 guide](../README.md#automatic-ipv6) to switch.
 
 Run `/data/qformifi/qformifi status` on the hotspot. `IPv6 auto -> proxy` means both IPv6 paths passed. With `IPv6 auto -> block`, IPv4 stays available. If the mode stays at `block`, check the public IPv6 address on the main LAN, the carrier's IPv6 default route and kernel support. Both the hotspot and server must be able to reach Cloudflare over IPv6 on TCP and UDP port 53. Preflight alone only checks installation requirements.
 
@@ -55,7 +55,7 @@ Check [the version page for your model](access.md). On a T9, record **Model**, *
 | `891` (also `0891`), `1311`, `2602` | Community shorthand for R717 software versions. Some users report losing service after a downgrade. No universal downgrade path is confirmed. |
 | `R717F21.FR.2602`, `R717F21.FR.M2602`, `R717F21.FR.A2602` | Software, firmware and web app on a single T9, respectively. Keep all prefixes and letters. |
 | `RT410F21.FR.1792`, `RT410F21.FR.M1792`, `RT410F21.FR.A1792` | Sample software, firmware and web app versions in the [T10 guide, p. 42](https://calyxinstitute.org/rails/active_storage/blobs/proxy/eyJfcmFpbHMiOnsiZGF0YSI6MzAxODAsInB1ciI6ImJsb2JfaWQifX0%3D--5c03911f8c081f507548f6864f4b615fd7b5cce0/franklin-t10-manual.pdf#page=42). Do not use the T10 example to choose A10 firmware. |
-| `v1.3.0` | QforMiFi application version. Run `/data/qformifi/qformifi version`. |
+| `v1.4.0` | QforMiFi application version. Run `/data/qformifi/qformifi version`. |
 
 ### Examples from certification test units
 

@@ -4,6 +4,8 @@
 
 [T9](#t9) · [T10](#t10) · [A10](#a10) · [LINKZONE 2](#linkzone2) · [TMOHS1](#tmohs1) · [Turbo Hotspot 2](#turbo2)
 
+**QforMiFi has its own password**, generated at installation. The factory credentials below apply to the built-in dashboard. See [phone access and password reset](../README.md#manage-from-your-phone).
+
 **Check which screen is asking for a password.** Join the hotspot’s main Wi-Fi network, then type its local web address into your browser. The first sign-in instructions below apply to devices you manage that still have their factory settings. If you changed the password, use the current one. For a hotspot issued by a school, library or employer, check with the administrator first.
 
 | What you want to do | What you need |

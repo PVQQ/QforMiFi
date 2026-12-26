@@ -11,7 +11,7 @@ binary=$run/mifiweb
 live() {
     pid=$(cat "$run/web.pid" 2>/dev/null) || return 1
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-    tr '\000' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fq -e "$binary serve "
+    tr '\000' ' ' 2>/dev/null <"/proc/$pid/cmdline" | grep -Fq -e "$binary serve "
 }
 stop_web() {
     if live; then
@@ -53,7 +53,7 @@ case "${1:-status}" in
     *) echo 'Usage: qformifi web [status|on|off|reset]'; exit 2 ;;
 esac
 if live; then
-    if ! address || ! tr '\000' ' ' <"/proc/$pid/cmdline" | grep -Fq -e "$binary serve $ip4 $lan $run "; then
+    if ! address || ! tr '\000' ' ' 2>/dev/null <"/proc/$pid/cmdline" | grep -Fq -e "$binary serve $ip4 $lan $run "; then
         stop_web
         address || exit 1
     else

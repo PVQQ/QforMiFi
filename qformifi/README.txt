@@ -2,9 +2,12 @@ QforMiFi   https://github.com/PVQQ/QforMiFi
 English   https://github.com/PVQQ/QforMiFi/blob/main/README.md
 中文      https://github.com/PVQQ/QforMiFi/blob/main/README.zh-CN.md
 
-All six models use /data/qformifi. Run python3 manage.py on your computer.
-六款机型均使用 /data/qformifi。在电脑上运行发行包中的 python3 manage.py 可打开管理页。
+Join the main Wi-Fi. Use the installer’s HTTPS URL and Web password.
+Compare the certificate fingerprint before signing in. Stop keeps Web online.
+手机连主 Wi-Fi，打开安装器显示的 HTTPS 地址。核对证书指纹后用独立管理密码登录。
+停止分流后仍可管理。电脑备用方式为发行包内的 python3 manage.py。
 
+/data/qformifi/qformifi web status | web reset | web off | web on
 /data/qformifi/qformifi status | version | check | restart | stop | start | log
 /data/qformifi/qformifi update | uninstall | purge
 

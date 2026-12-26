@@ -247,7 +247,8 @@ class Hotspot:
         self.auto, self.active = 0, 1
         self.proxy, self.direct = b'my.example\n', b'mobile.hotspot\nhotspot.webui\n'
         self.rev = b'a' * 32
-        self.job = 'idle'
+        self.job, self.action, self.error = 'idle', 'update', ''
+        self.reject, self.drop, self.hold, self.delayed = {}, False, False, []
         self.restore = self.password = self.expired = self.offline = False
 
     def handle(self, action, body):
@@ -257,7 +258,7 @@ class Hotspot:
         if action == 'login':
             return self.token
         if action == 'job':
-            return fields(dict(state=self.job, action='update'))
+            return fields(dict(state=self.job, action=self.action, error=self.error))
         if action == 'status':
             return fields(self.status)
         if action == 'stats':
@@ -316,6 +317,7 @@ class Hotspot:
 def mobile(browser):
     base = 'https://hotspot.test'
     page = browser.new_page(locale='en-US', viewport={'width': 390, 'height': 820}, color_scheme='light')
+    page.clock.install()
     errors = []
     s = Hotspot()
     page.on('pageerror', lambda exc: errors.append(str(exc)))
@@ -349,7 +351,16 @@ def mobile(browser):
             return route.fulfill(status=403, body='auth')
         if s.offline:
             return route.abort()
-        return route.fulfill(content_type='application/octet-stream', body=s.handle(action, body))
+        if action in s.reject:
+            return route.fulfill(status=400, body=s.reject.pop(action))
+        if s.hold and action == 'stats':
+            s.delayed.append(route)
+            return
+        response = s.handle(action, body)
+        if s.drop and action == 'save':
+            s.job, s.action, s.drop = 'done', 'save', False
+            return route.abort()
+        return route.fulfill(content_type='application/octet-stream', body=response)
 
     page.route('**/*', local_only)
 
@@ -399,7 +410,12 @@ def mobile(browser):
     expect(el('notice')).to_be_hidden()
     login('wrong')
     expect(el('notice')).to_contain_text('password')
+    s.job = 'running'
     login()
+    expect(el('notice')).to_contain_text('still running')
+    expect(el('login')).to_be_hidden()
+    s.job = 'done'
+    click('refresh')
     expect(el('home')).to_be_visible()
     expect(el('speed')).to_contain_text('2.2 MiB/s')
     expect(el('cell')).to_contain_text('83%')
@@ -435,7 +451,16 @@ def mobile(browser):
     s.job = 'done'
     click('refresh')
     expect(el('running')).to_have_text('Running')
+    s.active = 0
     go('nodes')
+    expect(el('unlisted')).to_be_visible()
+    s.active = 1
+    click('refresh')
+    expect(el('unlisted')).to_be_hidden()
+    s.reject['ping'] = 'failed'
+    click('list .item:first-child button:first-of-type')
+    expect(el('notice')).to_contain_text('TCP connection failed')
+    expect(el('list')).to_contain_text('Failed')
     click('list .item:first-child button:first-of-type')
     expect(el('list')).to_contain_text('35 ms')
     confirm('list .item:nth-child(2) .accent')
@@ -445,6 +470,12 @@ def mobile(browser):
     click('language')
     expect(el('failover')).to_have_text('已开启')
     click('language')
+    s.reject['put'] = 'invalid'
+    click('add')
+    el('name').fill('Duplicate')
+    el('link').fill('ss://fixture')
+    click('proceed')
+    expect(el('notice')).to_contain_text('already saved')
     click('add')
     el('name').fill('测试节点')
     el('link').fill('ss://fixture')
@@ -463,6 +494,9 @@ def mobile(browser):
     click('presets button:first-child')
     expect(el('dirty')).to_be_visible()
     assert 'spotify.com\n' in el('proxy').input_value()
+    spotify = (manage.ROOT / 'qformifi' / 'proxy.txt').read_text().splitlines()
+    assert el('proxy').input_value().splitlines()[1:] == [
+        line for line in spotify if line and not line.startswith('#')]
     click('presets button:first-child')
     expect(el('dirty')).to_be_hidden()
     el('proxy').fill('# 测试\nmy.example')
@@ -479,6 +513,18 @@ def mobile(browser):
     expect(el('proxy')).to_have_value(before)
     confirm('save')
     assert s.proxy.decode() == before and s.direct == b'mobile.hotspot\nhotspot.webui\n'
+    el('proxy').fill('another.example')
+    s.drop = True
+    confirm('save')
+    expect(el('dirty')).to_be_visible()
+    click('refresh')
+    expect(el('dirty')).to_be_hidden()
+    expect(el('proxy')).to_have_value('another.example')
+    el('proxy').fill('local.example')
+    click('refresh')
+    expect(el('dirty')).to_be_visible()
+    expect(el('proxy')).to_have_value('local.example')
+    confirm('discard')
     go('tools')
     click('diagnose')
     expect(el('checks')).to_contain_text('Failed')
@@ -503,6 +549,14 @@ def mobile(browser):
         click('proceed')
     assert download.value.suggested_filename == 'QforMiFi-backup.qfm'
     expect(el('secret')).to_have_value('')
+    s.reject['restore'] = 'invalid'
+    click('restore')
+    el('file').set_input_files(download.value.path())
+    el('secret').fill('wrong-passphrase')
+    click('proceed')
+    expect(el('notice')).to_contain_text('backup file and its password')
+    expect(el('checks')).to_be_hidden()
+    expect(el('log')).to_be_hidden()
     click('restore')
     el('file').set_input_files(download.value.path())
     el('secret').fill('example-secret')
@@ -523,10 +577,25 @@ def mobile(browser):
     expect(el('login')).to_be_visible()
     login()
     assert page.evaluate('({...sessionStorage})') == {'mifi-session': s.token}
+    # A delayed sample must not defer sign-out or repopulate private data.
+    s.hold = True
+    with page.expect_request('**/ctl/stats', timeout=10000):
+        page.clock.fast_forward(6000)
+    click('logout')
+    assert page.evaluate('sessionStorage.length + localStorage.length') == 0
+    s.hold = False
+    s.delayed.pop().fulfill(body=s.handle('stats', b''))
+    login()
+    go('routes')
+    el('proxy').fill('unsaved.example')
     s.offline = True
     click('logout')
+    click('cancel')
+    expect(el('proxy')).to_have_value('unsaved.example')
+    confirm('logout')
     expect(el('notice')).to_contain_text('Signed out locally')
     expect(el('login')).to_be_visible()
+    expect(el('proxy')).to_have_value('')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     s.offline = False
     login()

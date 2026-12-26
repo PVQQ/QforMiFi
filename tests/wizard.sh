@@ -190,5 +190,25 @@ esac
         for options in [('--stdin',), ('--local', '--stdin'), ('--update',)]:
             run(options=options, stdin=ss, TEST_RC=str(status), expect=expected)
             assert archive.exists()
+    # No local payload. Losing the full archive must not break a targeted
+    # download. A corrupt checksum must fail before any SSH upload.
+    payload.rename(root / 'source')
+    release.unlink()
+    for engine, link, other in [('ss', ss, 'xray'), ('xray', xr, 'sslocal')]:
+        slim = root / ('QforMiFi-' + engine + '.tar.gz')
+        with tarfile.open(slim, 'w:gz') as tar:
+            tar.add(root / 'install.sh', 'release/install.sh')
+            for item in (root / 'source').iterdir():
+                if item.name != other + '.gz':
+                    tar.add(item, 'release/qformifi/' + item.name)
+        digest = hashlib.sha256(slim.read_bytes()).hexdigest()
+        manifest = root / 'SHA256SUMS'
+        manifest.write_text(digest + '  ' + slim.name + '\n')
+        run(options=('--stdin',), stdin=link)
+        check_request('', engine, boot='')
+        with slim.open('ab') as fp:
+            fp.write(b'corrupt')
+        run(options=('--stdin',), stdin=link, success=False)
+        assert not archive.exists()
     print('wizard tests passed:', os.getenv('SH', 'sh'))
 PY

@@ -576,6 +576,7 @@ for profile in t10 a10 linkzone2 tmohs1 turbo2; do
     esac
     is "$profile installed" $? 0
     is 'saved the model' "$(cat "$base/model")" "$profile"
+    is "$profile Web manager over Wi-Fi" "$(ip netns exec dev curl -kfSs --max-time 10 "$(cat "$run/web.url")" | grep -c '/device.js')" 1
     is 'selected the client bridge' "$(cat "$run/lan")" br0
     is 'manual startup' "$(cat "$base/boot") $(starts_at_boot)" 'manual 0'
     works

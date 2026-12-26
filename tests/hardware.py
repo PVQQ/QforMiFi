@@ -27,7 +27,7 @@ class Reports(unittest.TestCase):
         profile["reports"] = []
         self.db.write_text(json.dumps(profile))
         self.input = self.root / "report.json"
-        self.args = ["record", "--physical", "--model", "t9", "--version", "v1.3.0",
+        self.args = ["record", "--physical", "--model", "t9", "--version", "v1.4.0",
                      "--firmware", "R717F21.FR.M2602", "--engine", "ss"]
 
     def cli(self, *args, ok=True):
@@ -44,7 +44,7 @@ class Reports(unittest.TestCase):
         for model in MODELS:
             for engine in ("ss", "xray"):
                 report = self.cli("record", "--physical", "--model", model, "--engine", engine,
-                                  "--version", "v1.3.0", "--firmware", "SYNTHETIC01", "--revision", "03",
+                                  "--version", "v1.4.0", "--firmware", "SYNTHETIC01", "--revision", "03",
                                   "--software", "BUILD02", "--pass", "install", "tcp", "udp", "dns",
                                   "--fail", "lte", "--download-mbps", "24.5")
                 self.input.write_text(report)
@@ -88,7 +88,7 @@ class Reports(unittest.TestCase):
         original = self.db.read_bytes()
         for bad in ({"name": "PRIVATE"}, {"firmware": "123456789012345"}, {"firmware": "192.168.0.1"},
                     {"revision": "aa-bb-cc-dd-ee-11"}, {"software": "https://PRIVATE"},
-                    {"version": "v1.3.0 PRIVATE"}, {"physical": 1}, {"model": "other"}, {"engine": "other"},
+                    {"version": "v1.4.0 PRIVATE"}, {"physical": 1}, {"model": "other"}, {"engine": "other"},
                     {"tests": {"install": "pass", "PRIVATE": "pass"}}, {"tests": {"tcp": "pass"}},
                     {"tests": {"install": "fail", "tcp": "pass"}}, {"peak_KiB": -1},
                     {"ram_total_KiB": 50, "ram_available_KiB": 51}, {"peak_KiB": True}, {"download_Mbps": 10}):

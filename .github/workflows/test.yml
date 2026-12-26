@@ -141,7 +141,7 @@ jobs:
       - name: Links, settings and lists
         run: |
           for sh in 'busybox sh' dash bash; do
-              for test in nodes insights snapshot; do SH="$sh" sh "tests/$test.sh"; done
+              for test in nodes insights snapshot web-service; do SH="$sh" sh "tests/$test.sh"; done
               for awk in 'busybox awk' mawk gawk original-awk; do SH=$sh AWK=$awk tests/unit.sh; done
           done
       - name: Rebuild and test the ARMv7 IPv6 probe

@@ -62,6 +62,7 @@ const words = {
   restartAsk: ['Restart QforMiFi? Connections may be interrupted briefly.', '重启 QforMiFi 可能短暂中断连接。是否继续？'],
   updateAsk: ['Install the latest stable release and start QforMiFi? This may take several minutes and interrupt connections.', '安装最新稳定版并启动 QforMiFi？可能需要几分钟，期间连接可能中断。'],
   switchAsk: ['Replace the saved server and start QforMiFi. Both lists are kept. Switching clients may take several minutes.', '替换已保存的节点并启动 QforMiFi。两份名单保留。更换客户端可能需要几分钟。'],
+  quickAsk: ['Start routing with this link without adding it to Servers. Both lists are kept. For failover, add and use a saved server.', '使用此链接启动服务，保留分流名单，不加入节点列表。要使用自动故障切换，请在“节点”中添加并启用。'],
   discardAsk: ['Reload rules from the hotspot? You will lose your unsaved changes.', '重新读取热点规则？未保存的修改将丢失。'],
   saveAsk: ['Apply the new rules and restart QforMiFi? Connections may be interrupted briefly.', '应用新规则并重启 QforMiFi？连接可能短暂中断。'],
   saveStopped: ['Save the new rules for the next start? QforMiFi will stay stopped.', '保存新规则供下次启动使用？服务将保持停止。'],
@@ -91,6 +92,7 @@ const words = {
   wifi: ['Hotspot management', '热点管理'],
   home: ['Overview','概览'], nodes: ['Servers','节点'], routes: ['Routing','分流'], tools: ['Tools','工具'],
   signin: ['Manage this hotspot','管理这台热点'], login: ['Sign in','登录'], logout: ['Sign out','退出登录'],
+  logoutAsk: ['Discard unsaved rules and sign out?','放弃未保存的规则并退出登录？'],
   loginTip: ['Use the QforMiFi password issued at setup. You can change it in Tools.', '使用安装时生成的 QforMiFi 密码。登录后可在工具中修改。'],
   password: ['Management password','管理密码'], change: ['Change password','修改管理密码'],
   new: ['New password','新密码'], repeat: ['Confirm password','再次输入密码'],
@@ -102,6 +104,11 @@ const words = {
   offline: ['Reconnect to the main Wi-Fi and refresh.','请重新连接主 Wi-Fi 并刷新。'],
   localOut: ['Signed out locally. The session on the hotspot may remain active until it expires.','本机已退出，热点上的会话可能仍有效，稍后会过期。'],
   pending: ['An operation is still running. Refresh to check progress.','操作仍在进行中，可刷新查看进度。'],
+  lastFailed: ['Last task failed.','上次任务未完成。'],
+  invalidServer: ['Check the link format and make sure the server is not already saved.','请检查链接格式，以及该节点是否已保存。'],
+  invalidBackup: ['Check the backup file and its password.','请检查备份文件和备份密码。'],
+  changed: ['The saved servers may have changed. Refresh the list before continuing.','节点可能已更改，请刷新列表后重试。'],
+  tcpFailed: ['TCP connection failed. Check the mobile connection and server.','TCP 连接失败，请检查移动网络及节点。'],
   traffic: ['Data usage','流量统计'], down: ['Download','下载'], up: ['Upload','上传'],
   today: ['Today','今日'], month: ['This month','本月'],
   network: ['Network & power','网络与电源'], battery: ['Battery','电量'], carrier: ['Carrier','运营商'],
@@ -109,6 +116,7 @@ const words = {
   estimate: ['Estimates include the hotspot’s own traffic.','流量包含热点自身用量，仅供参考。'],
   temperature: ['Temperature','温度'], none: ['No records','暂无记录'],
   nodeTip: ['Save up to 12 servers. Test measures TCP latency only.','最多保存 12 个节点。测试仅测量 TCP 延迟。'],
+  unlisted: ['No saved server matches the current settings. Choose Use to apply a saved link.','当前配置未匹配任何已保存节点，点“启用”应用已保存的链接。'],
   add: ['Add server','添加节点'], name: ['Server name','节点名称'], edit: ['Edit','编辑'],
   use: ['Use','启用'], remove: ['Delete','删除'], ping: ['Test','测试'], current: ['Current','当前'],
   addAsk: ['Save a private link on the hotspot.','将私密节点链接保存在热点上。'],
@@ -225,7 +233,8 @@ function fill(d) {
   }
 }
 const presets = {
-  Spotify:'spotify.com spotifycdn.com spotifycdn.net scdn.co pscdn.co spoti.fi',
+  // Match the bundled geosite:spotify list (qformifi/LICENSE.domain-list-community).
+  Spotify:'byspotify.com lifeatspotify.com pscdn.co scdn.co spoti.fi spotify-everywhere.com spotify.com spotify.design spotify.link spotifycdn.com spotifycdn.net spotifycharts.com spotifycodes.com spotifyforbrands.com spotifyforvendors.com spotifyjobs.com tospotify.com audio-ak-spotify-com.akamaized.net audio4-ak-spotify-com.akamaized.net cdn-spotify-experiments.conductrics.com heads-ak-spotify-com.akamaized.net heads4-ak-spotify-com.akamaized.net spotify.map.fastly.net spotify.map.fastlylb.net spotify.com.edgesuite.net',
   YouTube:'youtube.com youtu.be ytimg.com googlevideo.com youtube-nocookie.com youtubei.googleapis.com',
   Netflix:'netflix.com netflix.net nflxvideo.net nflxso.net nflximg.net nflxext.com',
   'Disney+':'disneyplus.com disney-plus.net bamgrid.com dssott.com',
@@ -281,7 +290,7 @@ function editor() {
   $('add').disabled ||= nodes?.nodes.length >= 12
   $('failover').disabled ||= !nodes
   for (const b of $all('nav button')) b.disabled = busy
-  $('logout').disabled = busy || dirty
+  $('logout').disabled = busy
 }
 const reason = {
   'carrier probe failed':'运营商探测失败',
@@ -351,6 +360,7 @@ function showNodes() {
     }
   }
   set('failover', t(nodes?.auto?'on':'off'))
+  $('unlisted').hidden = !nodes || nodes.nodes.some(n => n.active)
   $('failover').setAttribute('aria-pressed',!!nodes?.auto)
 }
 function showTools() {
@@ -409,12 +419,18 @@ function download(file,name) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href),30000)
 }
-function error(err) {
+function error(err,name) {
   const code = typeof err === 'string' && Object.hasOwn(words,err) ? err : 'offline'
+  if (code==='invalid' && name==='put') return 'invalidServer'
+  if (code==='invalid' && name==='restore') return 'invalidBackup'
+  if (code==='conflict' && ['ping','put','use','remove'].includes(name)) return 'changed'
+  if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
 }
 async function readings() {
-  stats = await request('stats')
+  const session = info, result = await request('stats')
+  if (!signed || info!==session) return
+  stats = result
   lastStats = new Date()
 }
 async function run(name, payload) {
@@ -424,13 +440,17 @@ async function run(name, payload) {
   message = writing ? 'waiting' : 'reading'
   failure = null
   reveal = false
+  if (name==='diagnose' || tab!=='tools' || name==='restore') checks = null
+  if (name==='logs' || tab!=='tools' || name==='restore') log = null
+  if (name==='refresh') latency = {}
   if (name==='logout') wipe()
   render()
   try {
-    if (polling) await polling
+    if (polling && name!=='logout') await polling
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
+      if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
       if (name === 'backup') {
         download(result.file,'backup.qfm')
@@ -443,15 +463,16 @@ async function run(name, payload) {
       if (name === 'restore') rules = null
       latency = {}
     }
-    if (hot && name==='refresh') {
-      const job = await request('job')
+    let job
+    if (hot && ['refresh','login'].includes(name)) {
+      job = await request('job')
       if (job.state==='running') {
         signed = true
         info = lastRead = stats = lastStats = null
         message = 'pending'
         return
       }
-      if (job.state==='failed') failure = error(job.error || 'failed')
+      if (job.state==='failed') failure = error(job.error || 'failed',job.action)
     }
     info = await request('status')
     signed = true
@@ -460,11 +481,15 @@ async function run(name, payload) {
     if (hot && tab==='nodes') nodes = await request('nodes')
     if ((!hot || tab==='routes') && (!dirty || name==='discard' || name==='save')) {
       fill(await request('rules'))
+    } else if (tab==='routes' && job?.state==='done' && job.action==='save') {
+      // Recover a lost response only when the complete draft is already live.
+      const d = draft(), live = await request('rules')
+      if (fields.every(k => live[k]===d[k])) fill(live)
     }
-    if (!writing) message = name === 'discard' ? 'reloaded' : null
+    if (!writing) message = failure ? 'lastFailed' : name === 'discard' ? 'reloaded' : null
   } catch (err) {
     if (message==='waiting' || message==='reading') message=null
-    failure = error(err)
+    failure = error(err,name)
     if (name==='logout') {
       failure = err==='auth' ? null : 'localOut'
       return wipe()
@@ -472,8 +497,8 @@ async function run(name, payload) {
     if (hot && failure==='auth') {
       if (!signed && name==='refresh') failure = null
       wipe()
-    } else if (name==='ping') latency[payload.id] = -1
-    else if (!['invalid','conflict','busy','rate'].includes(failure)) {
+    } else if (failure==='tcpFailed') latency[payload.id] = -1
+    else if (!['invalid','invalidServer','invalidBackup','conflict','busy','rate'].includes(failure)) {
       info = lastRead = stats = lastStats = null
       if (!dirty || !rules) {
         rules = null
@@ -492,6 +517,7 @@ if (hot) setInterval(() => {
   if (document.hidden || tab!=='home' || busy || polling || !info ||
       $('confirm').open || Date.now() - lastRead > 60000) return
   polling = readings().then(showStats).catch(err => {
+    if (!signed) return
     stats = lastStats = null
     if (err==='auth') { wipe(); render() }
     else showStats()
@@ -501,6 +527,7 @@ if (hot) setInterval(() => {
 function clearSecret() {
   for (const k of ['password','current','secret','repeat','link','file','name']) $(k).value = ''
   $('confirm').close()
+  $('title').textContent = ''
   selected = null
 }
 function ask(name,n) {
@@ -511,7 +538,8 @@ function ask(name,n) {
   const key = name==='failover' ? nodes.auto?'disable':'enable' : name
   set('title', t(key) + (n ? ' · '+n.name : ''))
   set('proceed',t(key))
-  set('explain',t(name==='failover'?'autoSwitch':name==='save' && !info.running?'saveStopped':name+'Ask'))
+  set('explain',t(name==='failover'?'autoSwitch':name==='save' && !info.running?'saveStopped':
+    name==='switch' && hot ? 'quickAsk' : name+'Ask'))
   $('nameBox').hidden = !['add','edit'].includes(name)
   $('name').value = n?.name || ''
   $('node').hidden = $('nameBox').hidden && name!=='switch'
@@ -565,7 +593,7 @@ $('login').onsubmit = e => {
   run('login',{password:value('password')})
   $('password').value = ''
 }
-$('logout').onclick = () => run('logout')
+$('logout').onclick = () => dirty ? ask('logout') : run('logout')
 $('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')
 $('language').onclick = () => { zh=!zh; render() }
 $('refresh').onclick = () => run('refresh')
