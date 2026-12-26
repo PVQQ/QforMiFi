@@ -23,6 +23,7 @@ const words = {
   server: ['Server', '当前节点'],
   switch: ['Switch server', '切换节点'],
   unsaved: ['Not in server list','未保存到节点列表'],
+  noName: ['Name unavailable','名称暂不可用'],
   memory: ['Client memory', '客户端内存占用'],
   available: ['Free RAM', '可用内存'],
   storage: ['Free space on /data', '/data 可用空间'],
@@ -196,7 +197,7 @@ function showStatus() {
   $('version').textContent = info?.version || ''
   $('time').textContent = lastRead?.toLocaleTimeString(zh ? 'zh-CN' : 'en-GB') || ''
   $('engine').textContent = !info ? '—' : info.engine === 'ss' ? 'Shadowsocks' : 'VLESS + REALITY + Vision'
-  $('serverName').textContent = info?.serverName==='' ? t('unsaved') : info?.serverName || ''
+  $('serverName').textContent = !info ? '' : info.serverName==='' ? t('unsaved') : info.serverName ?? t('noName')
   set('address',info?.server)
   for (const key of ['memory', 'available', 'storage']) {
     $(key).textContent = Number.isFinite(info?.[key]) ? info[key] + ' MiB' : '—'
@@ -490,7 +491,13 @@ async function run(name, payload) {
     info = await request('status')
     signed = true
     lastRead = new Date()
-    if (hot && tab==='home') await readings()
+    if (hot && tab==='home') {
+      // A missing traffic sample does not invalidate the server we just read.
+      try { await readings() } catch (err) {
+        if (err==='auth') throw err
+        stats = lastStats = null
+      }
+    }
     if (hot && tab==='nodes') nodes = await request('nodes')
     if ((!hot || tab==='routes') && (!dirty || name==='discard' || name==='save')) {
       fill(await request('rules'))

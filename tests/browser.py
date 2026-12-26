@@ -117,6 +117,11 @@ def exercise(server, browser):
     ready()
     expect(el('serverName')).to_have_text('DC · 01')
     expect(el('address')).to_have_text('node.example:443')
+    name = s.status.pop('serverName')
+    click('refresh')
+    expect(el('serverName')).to_have_text('Name unavailable')
+    expect(el('address')).to_have_text('node.example:443')
+    s.status['serverName'] = name
     page.evaluate("location.hash = 'expired'")
     expect(el('notice')).to_contain_text('full URL')
     page.evaluate('value => location.hash = value', server.token)
@@ -473,6 +478,11 @@ def mobile(browser):
     expect(el('notice')).to_contain_text('still running')
     expect(el('login')).to_be_hidden()
     s.job = 'done'
+    s.reject['stats'] = 'failed'
+    click('refresh')
+    expect(el('serverName')).to_have_text('Seattle')
+    expect(el('address')).to_have_text('test.example:443')
+    expect(el('speed')).to_contain_text('—')
     click('refresh')
     expect(el('home')).to_be_visible()
     expect(el('speed')).to_contain_text('2.2 MiB/s')
@@ -757,6 +767,11 @@ def mobile(browser):
     expect(el('proxy')).to_have_value('')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     s.offline = False
+    s.reject['stats'] = 'auth'
+    login()
+    expect(el('login')).to_be_visible()
+    expect(el('serverName')).to_be_empty()
+    expect(el('address')).to_have_text('—')
     login()
     s.expired = True
     click('refresh')
