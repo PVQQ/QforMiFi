@@ -19,4 +19,6 @@ jobs:
           sed -i '/^q start || exit 1$/q' tests/network.sh
           sed -i '/^q start || exit 1/i file "$SS/sslocal"; "$SS/sslocal" --version; gzip -dc "$base/sslocal.gz" | file -; ls -l "$base"; df -h /run /data' tests/network.sh
           sed -i '/--version >\/dev\/null/s@>/dev/null 2>\&1@@; /file=\$base\/\$engine.gz/a\    set -x' qfort9/qfort9
+          sed -i '/"\$run\/\$engine.new" --version/i\        ls -al "$run"; findmnt -T "$run"; file "$run/$engine.new"; "$run/$engine.new" --version; echo status=$?; cp "$run/$engine.new" /tmp/check-copy; /tmp/check-copy --version; cp "$run/$engine.new" "$run/test"; "$run/test" --version' qfort9/qfort9
+          findmnt -T /run
           sudo THROWAWAY=yes ARM_SMOKE=yes bash tests/network.sh
