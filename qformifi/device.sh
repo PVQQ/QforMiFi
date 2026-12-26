@@ -109,7 +109,7 @@ wizard_inventory() {
     fi
     printf 'detected=%s\nsaved=%s\nboot=%s\nprofile=%s\n' "$seen" "$saved" "$boot" "$profile"
     if sysv_available; then echo sysv=yes; else echo sysv=no; fi
-    resource_report
+    resource_report /proc/meminfo /data /run
 }
 
 select_model() {

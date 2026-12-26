@@ -529,7 +529,11 @@ is 'update from the stable release' $? 0
 works
 echo cancel | q purge >/dev/null; is 'purge requires confirmation' $? 1
 is 'still installed' "$(starts_at_boot)" 4
+: >"$run/settings.999999"
+: >"$run/settings.999999.mine"
 echo DELETE | q purge >/dev/null; is 'purge confirmed' $? 0
+is 'purge removes temporary settings only' "$(test ! -e "$run/settings.999999" && test -f "$run/settings.999999.mine" && echo yes)" yes
+rm "$run/settings.999999.mine"
 is 'settings removed' "$(test ! -e "$base" && echo yes)" yes
 is 'boot links removed' "$(starts_at_boot)" 0
 is 'direct after purge' "$(dev tcp 203.0.113.81)" "$t9"

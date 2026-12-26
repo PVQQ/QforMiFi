@@ -42,6 +42,8 @@ load() {
     # Editors on Windows add carriage returns, which would end up in the values.
     tr -d '\r' <"$base/settings.conf" >"$run/settings.$$" || { forget "settings.$$"; die "cannot write to $run"; }
     sh -n "$run/settings.$$" 2>/dev/null || { forget "settings.$$"; die "settings.conf has a typo. Check the quotes."; }
+    # Syntax checked above. This is a private copy of the installed file.
+    # shellcheck source=qformifi/settings.conf
     . "$run/settings.$$"
     forget "settings.$$"
     [ -n "$SERVER" ] && [ -n "$PASSWORD" ] || die "fill in SERVER and PASSWORD in settings.conf"
@@ -1017,7 +1019,11 @@ purge() {
     uninstall
     [ ! -e "$init" ] || die "could not remove startup script"
     rm -rf /data/qformifi || die "could not delete /data/qformifi"
-    forget settings
+    # A power interruption or SIGKILL can interrupt a private settings read.
+    for copy in "$run"/settings.[0-9]*; do
+        case "${copy##*.}" in *[!0-9]*) continue ;; esac
+        rm -f "$copy" || die "cannot delete temporary settings"
+    done
     unlock
     trap - EXIT
     rmdir /run/qformifi 2>/dev/null || :

@@ -33,7 +33,7 @@ const words = {
   inactive: ['Inactive', '未生效'],
   routed: ['Routing enabled', '按规则分流'],
   blocked: ['Blocked', '已阻止'],
-  startup: ['Startup', '启动方式'],
+  startup: ['Startup preference', '启动偏好'],
   manual: ['Manual', '手动启动'],
   sysv: ['Automatic', '开机自启'],
   routing: ['Routing rules', '分流规则'],
