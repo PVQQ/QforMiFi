@@ -74,6 +74,22 @@ static int check(const struct sockaddr *sa, socklen_t len, int tunnel) {
     return 1;
 }
 
+/* A DNS listener on either port could answer before sslocal finishes
+ * starting. Reject occupied ports, but tolerate TCP TIME_WAIT on retries. */
+static int available(const struct sockaddr_in *local) {
+    for (int stream = 1; stream >= 0; --stream) {
+        int fd = socket(AF_INET, stream ? SOCK_STREAM : SOCK_DGRAM, 0);
+        if (fd < 0) return 0;
+        int one = 1;
+        if (stream) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        int ok = !bind(fd, (const struct sockaddr *)local, sizeof *local) &&
+                 (!stream || !listen(fd, 1));
+        close(fd);
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
 static int selftest(void) {
     unsigned char b[sizeof query + 16];
     unsigned char answer[] = {192,12, 0,1, 0,1, 0,0,0,60, 0,4, 1,1,1,1};
@@ -103,6 +119,7 @@ int main(int argc, char **argv) {
     alarm(4);
     if (!check((struct sockaddr *)&direct, sizeof direct, 0)) return 2;
     alarm(6);
+    if (!available(&local)) return 3;
     pid_t child = fork();
     if (child < 0) return 1;
     if (!child) {
