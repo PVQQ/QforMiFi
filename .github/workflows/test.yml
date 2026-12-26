@@ -71,7 +71,7 @@ jobs:
           sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
           sudo update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
           sudo modprobe -a br_netfilter xt_TPROXY
-          sudo THROWAWAY=yes bash tests/xray-network.sh
+          sudo THROWAWAY=yes HOTSPOT_RUN=yes unshare --mount --propagation private bash tests/xray-network.sh
   shadowsocks:
     needs: build
     runs-on: ubuntu-24.04
@@ -115,4 +115,4 @@ jobs:
           file build/sslocal
           wc -c build/sslocal
       - name: Shadowsocks and legacy migration on a fresh runner
-        run: sudo THROWAWAY=yes ARM_SMOKE=yes tests/network.sh
+        run: sudo THROWAWAY=yes HOTSPOT_RUN=yes ARM_SMOKE=yes unshare --mount --propagation private bash tests/network.sh
