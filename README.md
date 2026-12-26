@@ -91,7 +91,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 
 ## Manage from your phone
 
-**From v1.4.1 or later** · Sign in at your usual HTTP or HTTPS address. Choose **Update** beside the version on Home and confirm. After installation, wait 20–30 seconds, reload the browser page and sign in with the same password to check the version. Your Web protocol, nodes and routing rules are preserved.
+**From v1.4.1 or later** · Sign in at your usual HTTP or HTTPS address. Choose **Update** on Overview and confirm. The dashboard version appears beside **Hotspot management** at the top after sign-in. After installation, wait 20–30 seconds, reload the browser page and sign in with the same password to check the version. Your Web protocol, nodes and routing rules are preserved.
 
 If an older updater cannot download the release, check the clock and network. For missing roots, connect a Mac or Linux computer to the hotspot’s main Wi-Fi and run the following once in an empty directory. Enter the hotspot’s root SSH password when prompted. Future updates can use the dashboard.
 
@@ -115,11 +115,14 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.2
 
 *Chrome previews with simulated data. The server address is masked.*
 
+**Saved links.** Anyone who can sign in can read a server’s credentials. Change the default management password before sharing Wi-Fi. HTTP sends credentials in clear text. The editor fetches only the selected link and clears the fields when closed. The hotspot stores a normalized link and keeps the server name separately.
+
 **Access and recovery.** Stopping the proxy restores direct traffic and leaves management online. If LTE drops, stay on Wi-Fi even if the phone reports no internet. The page binds to the selected private IPv4 LAN and accepts peers on its subnet. Guests sharing that bridge and subnet may also reach the sign-in screen. Isolate guests in the firmware or turn the manager off. Never forward its port to the internet. If all ports are busy or the firmware cannot run the service, the proxy can still run.
 
 | Task | What to expect |
 |---|---|
 | Check the connection | View client memory, firewall, IPv6 fallback reason, recent LAN clients and estimated traffic. Diagnostics check local services, DNS and the server TCP port when tools are available. Export a filtered event summary without raw logs. |
+| Edit a saved server | In **Servers → Edit**, the full saved link and key are visible. Paste a link or edit the address, port, cipher and password, or the VLESS UUID and REALITY settings. Choose **Save server**, then **Use** to apply. **Add server** also accepts individual fields. |
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |

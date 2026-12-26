@@ -70,7 +70,7 @@ const words = {
   saveStopped: ['Save the new rules for the next start? QforMiFi will stay stopped.', '保存新规则供下次启动使用？服务将保持停止。'],
   link: ['Private server link', '私密节点链接'],
   linkError: ['Paste one ss:// or vless:// link of up to 8 KiB.', '请粘贴单条 ss:// 或 vless:// 链接，最大 8 KiB。'],
-  linkTip: ['Use Shadowsocks or VLESS + REALITY + Vision over TCP. This page does not save your link.', '支持 Shadowsocks 或基于 TCP 的 VLESS + REALITY + Vision。此页面不会保存链接。'],
+  linkTip: ['Links and keys are visible. Use trusted Wi-Fi.','链接和密钥明文显示，请仅在可信 Wi-Fi 下使用。'],
   ss: ['Suggested client · Shadowsocks', '建议客户端 · Shadowsocks'],
   xray: ['Suggested client · Xray', '建议客户端 · Xray'],
   low: ['Limited resources. Check free space and memory before switching.', '设备资源紧张。请先确认可用空间和内存。'],
@@ -123,8 +123,9 @@ const words = {
   unlisted: ['No saved server matches the current settings. Choose Use to apply a saved link.','当前配置未匹配任何已保存节点，点“启用”应用已保存的链接。'],
   add: ['Add server','添加节点'], name: ['Server name','节点名称'], edit: ['Edit','编辑'],
   use: ['Use','启用'], remove: ['Delete','删除'], ping: ['Test','测试'], current: ['Current','当前'],
-  addAsk: ['Save a private link on the hotspot.','将私密节点链接保存在热点上。'],
-  editAsk: ['Leave the link blank to keep it. Select Use after changing a link.','仅改名时链接留空。改链接后请点“启用”切换。'],
+  addAsk: ['Paste a link or fill in the fields.','粘贴链接或逐项填写。'],
+  editAsk: ['Edit the link or fields. Select Use after saving to apply changes.','修改链接或下方参数。保存后点“启用”使更改生效。'],
+  store: ['Save server','保存节点'],
   useAsk: ['Switch to this server and start routing? Changing engines needs internet access.','切换到此节点并启动服务？更换引擎需要联网。'],
   removeAsk: ['Delete this saved server?','删除该节点？'],
   failover: ['Automatic failover','自动故障切换'], on: ['Enabled','已开启'], off: ['Disabled','已关闭'],
@@ -193,7 +194,7 @@ function showStatus() {
   $('code').textContent = [code, info?.lan].filter(Boolean).join(' · ')
   $('running').className = 'pill ' + state
   $('running').textContent = t(state)
-  $('version').textContent = info?.version || '—'
+  $('version').textContent = info?.version || ''
   $('time').textContent = lastRead?.toLocaleTimeString(zh ? 'zh-CN' : 'en-GB') || ''
   $('engine').textContent = !info ? '—' : info.engine === 'ss' ? 'Shadowsocks' : 'VLESS + REALITY + Vision'
   $('address').textContent = !info?.server ? '—' : reveal ? info.server : '••••••••••••'
@@ -356,7 +357,7 @@ function showNodes() {
     for (const k of ['ping','use','edit','remove']) {
       if (n.active && ['remove','use'].includes(k)) continue
       const b = el(row,'button',t(k), k==='use'?'accent':'')
-      b.onclick = () => k==='ping' ? run('ping',{id:n.id}) : ask(k,n)
+      b.onclick = () => k==='edit' ? run('node',n) : k==='ping' ? run('ping',{id:n.id}) : ask(k,n)
     }
   }
   set('failover', t(nodes?.auto?'on':'off'))
@@ -429,7 +430,7 @@ function error(err,name) {
   const code = typeof err === 'string' && Object.hasOwn(words,err) ? err : 'offline'
   if (code==='invalid' && name==='put') return 'invalidServer'
   if (code==='invalid' && name==='restore') return 'invalidBackup'
-  if (code==='conflict' && ['ping','put','use','remove'].includes(name)) return 'changed'
+  if (code==='conflict' && ['node','ping','put','use','remove'].includes(name)) return 'changed'
   if (code==='failed' && name==='update') return 'updateFailed'
   if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
@@ -443,7 +444,7 @@ async function readings(signal=signing?.signal) {
 async function run(name, payload) {
   if (busy) return
   busy = true
-  writing = !['refresh','discard','login','logs','diagnose','ping'].includes(name)
+  writing = !['refresh','discard','login','logs','diagnose','ping','node'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
   reveal = false
@@ -451,7 +452,7 @@ async function run(name, payload) {
   if (name==='logs' || tab!=='tools' || name==='restore') log = null
   if (name==='refresh') latency = {}
   if (name==='logout') wipe()
-  let timer
+  let timer, link
   if (name==='login') {
     signing = new AbortController()
     timer = setTimeout(() => signing.abort(),30000)
@@ -462,6 +463,7 @@ async function run(name, payload) {
     if (!['refresh','discard'].includes(name)) {
       const result = await request(name,payload)
       message = writing ? 'done' : null
+      if (name==='node') { link=result; return }
       if (hot && name==='update') { message='updated'; return }
       if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
@@ -526,6 +528,7 @@ async function run(name, payload) {
     }
     busy = writing = false
     render()
+    if (link && signed && tab==='nodes') ask('edit',payload,link)
     if (name==='login' && !signed) $('password').focus()
   }
 }
@@ -544,25 +547,112 @@ if (hot) setInterval(() => {
   }).finally(() => { if (current===sample) sample=polling=null })
 },5000)
 
+// Read a saved canonical link or a pasted URI. Never rewrite the pasted
+// value until a field changes. The installer validates every saved link.
+function readLink() {
+  const box=$('params'), link=value('link').trim()
+  box.replaceChildren()
+  let host='', port='', key='', method, q
+  const decode=s=>new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(
+    atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)))
+  if (link) try {
+    if (bytes(link)>8192) return
+    let uri=link.split('#')[0], v=uri.startsWith('vless://')
+    if (!v) {
+      if (!uri.startsWith('ss://') || uri.includes('?')) return
+      let s=uri.slice(5)
+      if (!s.includes('@')) s=decode(decodeURIComponent(s))
+      const i=s.lastIndexOf('@')
+      if (i<0) return
+      let user=uri.includes('@')?decodeURIComponent(s.slice(0,i)):s.slice(0,i)
+      if (!user.includes(':')) user=decode(user)
+      const j=user.indexOf(':')
+      if (j<1) return
+      method=user.slice(0,j).toLowerCase().replace(/^chacha20-poly1305$/,'chacha20-ietf-poly1305')
+      key=user.slice(j+1)
+      uri='ss://'+s.slice(i+1)
+    }
+    const u=new URL(uri)
+    host=u.hostname.replace(/^\[|\]$/g,'')
+    port=u.port
+    if (!host || !port || !key && !v) return
+    if (v) {
+      q=u.searchParams
+      key=decodeURIComponent(u.username)
+      if (!key || q.get('security')!=='reality' || q.get('flow')!=='xtls-rprx-vision') return
+    }
+  } catch { return }
+  function field(id,label,cn,val,options) {
+    const l=el(box,'label',zh?cn:label)
+    const input=el(l,options?'select':'input','')
+    input.id=id
+    input.autocomplete='off'
+    if (options) for (const item of options.split(' ')) el(input,'option',item)
+    if (val!=null) input.value=val
+    return input
+  }
+  field('protocol','Protocol','协议',q?'VLESS':'Shadowsocks','Shadowsocks VLESS')
+  field('host','IP or hostname','IP 或域名',host)
+  field('port','Port','端口',port).inputMode='numeric'
+  field('method','Cipher','加密方式',method,'chacha20-ietf-poly1305 aes-128-gcm aes-256-gcm 2022-blake3-aes-128-gcm 2022-blake3-aes-256-gcm 2022-blake3-chacha20-poly1305')
+  field('key','Password / key','密码 / 密钥',q?'':key)
+  field('uuid','UUID','UUID',q?key:'')
+  field('sni','SNI','SNI',q?.get('sni'))
+  field('pbk','REALITY public key','REALITY 公钥',q?.get('pbk'))
+  field('sid','Short ID','短 ID',q?.get('sid'))
+  field('fp','Fingerprint','指纹',q?.get('fp')||'chrome','chrome firefox safari random')
+  syncFields(false)
+}
+function syncFields(write) {
+  const v=value('protocol')==='VLESS'
+  for (const id of ['method','key','uuid','sni','pbk','sid','fp'])
+    $(id).parentNode.hidden=v===['method','key'].includes(id)
+  if (!write) return
+  const h=value('host').trim().replace(/^\[|\]$/g,''), p=value('port').trim()
+  const addr='@'+(h.includes(':')?'['+h+']':h)+':'+p
+  const key=value('key'), method=value('method')
+  let link=''
+  if (/^[a-z0-9.:-]+$/i.test(h) && /^\d+$/.test(p) && +p>0 && +p<65536) {
+    if (v) {
+      const opts=new URLSearchParams('type=tcp&encryption=none&security=reality&flow=xtls-rprx-vision')
+      for (const k of ['sni','fp','pbk','sid']) opts.set(k,value(k).trim())
+      if (value('uuid') && opts.get('sni') && opts.get('pbk') && opts.get('fp'))
+        link='vless://'+encodeURIComponent(value('uuid').trim())+addr+'?'+opts
+    } else if (key && method) {
+      const user=new TextEncoder().encode(method+':'+key)
+      if (user.length<=8192) link='ss://'+btoa(String.fromCharCode(...user)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')+addr
+    }
+  }
+  $('link').value=link
+}
+$('link').oninput=readLink
+$('params').oninput=()=>syncFields(true)
+
 function clearSecret() {
   for (const k of ['password','current','secret','repeat','link','file','name']) $(k).value = ''
+  $('params').replaceChildren()
   $('confirm').close()
   $('title').textContent = ''
   selected = null
 }
-function ask(name,n) {
+function ask(name,n,link='') {
   if (busy) return
   clearSecret()
   action = name
   selected = n
   const key = name==='failover' ? nodes.auto?'disable':'enable' : name
   set('title', t(key) + (n ? ' · '+n.name : ''))
-  set('proceed',t(key))
+  set('proceed',t(['add','edit'].includes(name)?'store':key))
   set('explain',t(name==='failover'?'autoSwitch':name==='save' && !info.running?'saveStopped':
     name==='switch' && hot ? 'quickAsk' : name+'Ask'))
   $('nameBox').hidden = !['add','edit'].includes(name)
   $('name').value = n?.name || ''
   $('node').hidden = $('nameBox').hidden && name!=='switch'
+  if (!$('node').hidden) {
+    $('link').value=link
+    if (n) selected={...n,link}
+    readLink()
+  }
   $('recommend').textContent = !info || info.recommend==='unknown' ? '' : t(info.recommend)
   $('fileBox').hidden = name!=='restore'
   $('currentBox').hidden = name!=='change'
@@ -572,11 +662,12 @@ function ask(name,n) {
   set('secretTip',t(name==='change'?'changeTip':'secretTip'))
   validate()
   $('confirm').showModal()
-  $('confirm').querySelector('div:not([hidden]) > input')?.focus()
+  if (name==='switch') $('link').focus()
+  else $('confirm').querySelector('div:not([hidden]) > input')?.focus()
 }
 function validate() {
   const link = value('link').trim(), name = value('name').trim(), pass = value('secret')
-  const valid = action==='edit' && !link || /^(ss|vless):\/\/[^#\s]+(#.*)?$/.test(link) && bytes(link)<=8192
+  const valid = /^(ss|vless):\/\/[^#\s]+(#.*)?$/.test(link) && bytes(link)<=8192
   $('linkError').hidden = !link || valid
   const mismatch = !$('repeatBox').hidden && pass!==value('repeat')
   $('mismatch').hidden = !mismatch || !value('repeat')
@@ -593,7 +684,7 @@ function submit() {
   switch(action) {
     case 'save': return run('save', {...draft(),revision:rules.revision})
     case 'switch': return run(action,{link})
-    case 'add': case 'edit': return run('put',{id,name:value('name').trim(),link})
+    case 'add': case 'edit': return run('put',{id,name:value('name').trim(),link:link===selected?.link?'':link})
     case 'remove': case 'use': return run(action,{id})
     case 'failover': return run('auto',{enabled:!nodes.auto})
     case 'change': return run('password',{password:value('current'),newPassword:passphrase})

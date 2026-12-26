@@ -91,6 +91,16 @@ grep -qx '2001:db8::1 443' "$run/probes"
 printf '1\n' | expect 1 ping
 nodes export >"$tmp/export"
 nodes check <"$tmp/export"
+for id in 1 2 3 4; do
+    printf '%s\n' "$id" | nodes node >"$tmp/selected"
+    awk -F '\t' -v id="$id" '$1==id {print $3}' "$tmp/export" >"$tmp/wanted"
+    cmp "$tmp/wanted" "$tmp/selected"
+done
+for id in 0 01 -1 13 '../1'; do printf '%s\n' "$id" | expect 2 node; done
+printf '1\n2\n' | expect 2 node
+printf '12\n' | expect 5 node
+printf '1\n' | nodes node | sh "$base/update.sh" --parse >"$tmp/again"
+cmp "$tmp/start" "$tmp/again"
 [ ! -d "$run/nodes.lock" ]
 for id in 0 -1 +1 01 13 '1;exit' '../1'; do printf '%s\n' "$id" | expect 2 remove; done
 printf '1\n2\n' | expect 2 use

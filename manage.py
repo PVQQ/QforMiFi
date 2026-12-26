@@ -32,6 +32,10 @@ def asset_bytes(name):
     # Preserve line endings and avoid altering any multiline string.
     if name.endswith('.js') and b'`' not in data and not re.search(rb'\\\r?\n', data):
         data = re.sub(rb'(?m)^ *(?://[^\n]*)?', b'', data)
+    if name == 'style.css':
+        # Leave spaces in selectors and calc() expressions intact.
+        data = re.sub(rb'\s*([{};,])\s*', rb'\1', data)
+        data = re.sub(rb':\s+', b':', data).replace(b';}', b'}')
     return data
 
 

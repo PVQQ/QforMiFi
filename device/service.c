@@ -202,7 +202,7 @@ static int dispatch(Request *req, byte *data, size_t *len, int *status) {
     struct Op { const char *name; size_t max; bool async, output; };
     static const struct Op ops[]={
         {"status",0,0,1},{"rules",0,0,1},{"stats",0,0,1},{"diagnose",0,0,1},
-        {"logs",0,0,1},{"nodes",0,0,1},{"ping",3,0,1},{"auto",2,0,0},
+        {"logs",0,0,1},{"nodes",0,0,1},{"node",3,0,1},{"ping",3,0,1},{"auto",2,0,0},
         {"put",8300,0,0},{"remove",3,0,0},{"use",3,1,0},{"switch",8193,1,0},
         {"save",65664,1,0},{"start",0,1,0},{"restart",0,1,0},{"stop",0,1,0},{"update",0,1,0}
     };

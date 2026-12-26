@@ -22,7 +22,7 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
         if (!b.file || b.file.size>196000) throw 'invalid'
         return new Blob([b.passphrase,'\n',b.file])
       case 'put': return [b.id,b.name,b.link].join('\t')+'\n'
-      case 'use': case 'remove': case 'ping': return b.id+'\n'
+      case 'node': case 'use': case 'remove': case 'ping': return b.id+'\n'
       case 'auto': return Number(b.enabled)+'\n'
       case 'switch': return b.link+'\n'
       case 'save':
@@ -48,7 +48,9 @@ window.hotspot = (document.documentElement.hasAttribute('data-hotspot') || locat
       return {revision,default:route,ipv6,proxy:decoder.decode(buf.slice(i+1,i+1+Number(p))),
         direct:decoder.decode(buf.slice(i+1+Number(p)))}
     }
-    const text = decoder.decode(buf), f = fields(text)
+    const text = decoder.decode(buf)
+    if (name==='node') return text.trimEnd()
+    const f = fields(text)
     if (name==='login') {
       if (!/^[0-9a-f]{64}$/.test(text)) throw 'auth'
       remember(text)

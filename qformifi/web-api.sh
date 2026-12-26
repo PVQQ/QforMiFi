@@ -11,7 +11,7 @@ case "$1" in
         exec sh "$base/nodes.sh" failover ;;
     stats|diagnose|logs) exec sh "$base/insights.sh" "$1" ;;
     nodes) exec sh "$base/nodes.sh" list ;;
-    put|remove|ping|auto|use) exec sh "$base/nodes.sh" "$1" ;;
+    node|put|remove|ping|auto|use) exec sh "$base/nodes.sh" "$1" ;;
     switch)
         sh "$base/nodes.sh" list </dev/null >/dev/null
         exec sh "$base/update.sh" --node ;;

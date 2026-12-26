@@ -1,6 +1,6 @@
 #!/bin/sh
-# A private node library. The web broker can request list, put, remove, use,
-# auto and ping. current/export carry credentials for encrypted backups ONLY.
+# The list omits secrets. Only the single-node editor may fetch a saved link
+# by ID. Keep current/export private to the encrypted backup path.
 # Import accepts data, never shell assignments. Writes use one atomic rename.
 set -eu
 umask 077
@@ -255,7 +255,7 @@ failover() {
 case "$action" in
     current) read_current; cat "$work/current"; exit 0 ;;
     check|import) import_data; exit 0 ;;
-    list|put|remove|use|ping|auto|export|failover) initialize ;;
+    list|node|put|remove|use|ping|auto|export|failover) initialize ;;
     *) exit 2 ;;
 esac
 case "$action" in
@@ -263,6 +263,7 @@ case "$action" in
         read_current
         awk -F '\t' 'BEGIN {OFS="\t"} NR==1 {cur=$0; next}
             FNR==1 {print; next} {print $1,$2,($3 ~ /^ss:/ ? "ss" : "xray"),($3==cur ? 1 : 0)}' "$work/current" "$db" ;;
+    node) select_node; cat "$work/link" ;;
     put) put ;;
     remove) select_node; awk -F '\t' -v n="$id" '$1!=n' "$db" >"$work/next"; store ;;
     use) select_node; rm -f "$state"; apply ;;

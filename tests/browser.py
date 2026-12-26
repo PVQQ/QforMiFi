@@ -1,5 +1,6 @@
 """Exercise the shipped UI in Chrome against a loopback-only simulated hotspot."""
 
+import base64
 import gzip
 import os
 import shutil
@@ -173,7 +174,7 @@ def exercise(server, browser):
     el('switch').click()
     expect(el('recommend')).to_contain_text('Limited resources')
     expect(el('link')).to_be_focused()
-    expect(el('link')).to_have_attribute('type', 'password')
+    assert el('link').evaluate("e => e.type === 'textarea'")
     el('link').fill('unsupported://fixture')
     expect(el('proceed')).to_be_disabled()
     page.keyboard.press('Escape')
@@ -244,6 +245,13 @@ class Hotspot:
                           reason6='TCP and UDP passed')
         self.nodes = {1: ('Seattle', 'xray'), 2: ('Portland', 'xray'), 3: ('New York', 'ss')}
         self.auto, self.active = 0, 1
+        self.reads = []
+        self.links = {
+            1: ('vless://00112233-4455-6677-8899-aabbccddeeff@[2001:db8::1]:443'
+                '?type=tcp&encryption=none&security=reality&flow=xtls-rprx-vision'
+                '&sni=server.example&fp=chrome&pbk=' + 'A' * 43 + '&sid=0012'),
+            3: 'ss://YWVzLTI1Ni1nY206a2V5@192.0.2.10:8388',
+        }
         self.proxy, self.direct = b'my.example\n', b'mobile.hotspot\nhotspot.webui\n'
         self.rev = b'a' * 32
         self.job, self.action, self.error = 'idle', 'update', ''
@@ -268,6 +276,9 @@ class Hotspot:
                                dns='ok', node='fail'))
         if action == 'logs':
             return 'Sample redacted log <img src="https://unexpected.example">'
+        if action == 'node':
+            self.reads.append(int(body))
+            return self.links[int(body)] + '\n'
         if action == 'nodes':
             return f'auto\t{self.auto}\n' + ''.join(
                 f'{i}\t{name}\t{engine}\t{int(i == self.active)}\n'
@@ -296,12 +307,10 @@ class Hotspot:
             self.rev = b'b' * 32
         elif action == 'put':
             i, name, link = body.decode().rstrip('\n').split('\t')
-            if int(i):
-                assert not link
-                self.nodes[int(i)] = (name, self.nodes[int(i)][1])
-            else:
-                assert link == 'ss://fixture'
-                self.nodes[4] = (name, 'ss')
+            number = int(i) or 4
+            if link:
+                self.links[number] = link
+            self.nodes[number] = (name, 'ss' if self.links[number].startswith('ss://') else 'xray')
         elif action == 'use':
             self.active = int(body)
         elif action == 'remove':
@@ -482,6 +491,8 @@ def mobile(browser):
             s.status.update(model=model)
             click('refresh')
             expect(el('model')).to_have_text(title)
+            expect(page.locator('header #local + #version')).to_have_text(s.status['version'])
+            expect(el('version')).to_be_visible()
             fits()
         click('language')
     click('language')
@@ -519,6 +530,56 @@ def mobile(browser):
     click('language')
     expect(el('failover')).to_have_text('已开启')
     click('language')
+    assert s.reads == []
+    edit_ss = 'list .item:nth-child(3) button:nth-of-type(3)'
+    click(edit_ss)
+    assert s.reads == [3]
+    expect(el('link')).to_have_value(s.links[3])
+    expect(el('key')).to_have_value('key')
+    assert el('key').evaluate("e => e.type === 'text'")
+    expect(el('port')).to_have_value('8388')
+    expect(el('method')).to_have_value('aes-256-gcm')
+    expect(el('uuid')).to_be_hidden()
+    fits()
+    el('host').fill('2001:db8::9')
+    el('port').fill('65536')
+    expect(el('proceed')).to_be_disabled()
+    el('port').fill('9012')
+    el('method').select_option('2022-blake3-aes-128-gcm')
+    secret = 'A:B@密钥+ /='
+    el('key').fill(secret)
+    user = base64.urlsafe_b64encode(('2022-blake3-aes-128-gcm:' + secret).encode()).decode().rstrip('=')
+    expected = f'ss://{user}@[2001:db8::9]:9012'
+    expect(el('link')).to_have_value(expected)
+    click('proceed')
+    assert s.links[3] == expected and s.active == 2
+    expect(el('link')).to_have_value('')
+    expect(el('key')).to_have_count(0)
+    click(edit_ss)
+    expect(el('key')).to_have_value(secret)
+    expect(el('host')).to_have_value('2001:db8::9')
+    assert secret not in page.evaluate("JSON.stringify({...sessionStorage,...localStorage})")
+    page.keyboard.press('Escape')
+    expect(el('confirm')).not_to_be_visible()
+    expect(el('key')).to_have_count(0)
+    click('list .item:first-child button:nth-of-type(3)')
+    expect(el('link')).to_have_value(s.links[1])
+    expect(el('protocol')).to_have_value('VLESS')
+    expect(el('uuid')).to_have_value('00112233-4455-6677-8899-aabbccddeeff')
+    expect(el('sid')).to_have_value('0012')
+    expect(el('pbk')).to_have_value('A' * 43)
+    el('sni').fill('new.example')
+    el('fp').select_option('safari')
+    el('sid').fill('')
+    fits()
+    click('proceed')
+    assert s.links[1].endswith('&sni=new.example&fp=safari&pbk=' + 'A' * 43 + '&sid=')
+    click('add')
+    el('link').fill(s.links[1])
+    expect(el('sni')).to_have_value('new.example')
+    el('link').fill('ss://aes-128-gcm:one%23two%20%E4%B8%AD@example.org:443')
+    expect(el('key')).to_have_value('one#two 中')
+    click('cancel')
     s.reject['put'] = 'invalid'
     click('add')
     el('name').fill('Duplicate')
@@ -527,12 +588,16 @@ def mobile(browser):
     expect(el('notice')).to_contain_text('already saved')
     click('add')
     el('name').fill('测试节点')
-    el('link').fill('ss://fixture')
+    el('host').fill('test.example')
+    el('port').fill('8443')
+    el('key').fill('server-key')
+    expect(el('proceed')).to_be_enabled()
     fits()
     click('proceed')
     assert s.nodes[4] == ('测试节点', 'ss')
     expect(el('link')).to_have_value('')
     click('list .item:last-child button:nth-of-type(3)')
+    expect(el('key')).to_have_value('server-key')
     el('name').fill('<img> Test')
     click('proceed')
     expect(el('list')).to_contain_text('<img> Test')

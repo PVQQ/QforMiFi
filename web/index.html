@@ -20,7 +20,7 @@
 </svg>
 QforMiFi
 </div>
-<span id="local" class="local" data-t="local"></span>
+<div class="local"><span id="local" data-t="local"></span> <b id="version"></b></div>
 <time id="time"></time>
 <button id="refresh" class="plain" disabled>
 <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
@@ -78,7 +78,6 @@ QforMiFi
 <div class="state"><span id="running" class="pill">—</span><span id="code"></span></div>
 <h1 id="model">QforMiFi</h1>
 <div class="version">
-<span id="version">—</span>
 <button id="update" class="text" data-action="update" disabled>
 <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
 <span data-t="update"></span>
@@ -239,7 +238,8 @@ QforMiFi
 </div>
 <div id="node" hidden>
 <label for="link" data-t="link"></label>
-<input id="link" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="ss://…  /  vless://…" aria-describedby="linkTip linkError">
+<textarea id="link" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="ss://…  /  vless://…" aria-describedby="linkTip linkError"></textarea>
+<div id="params" spellcheck="false" autocapitalize="off"></div>
 <p id="linkError" role="status" data-t="linkError" hidden></p>
 <p id="linkTip" data-t="linkTip"></p>
 <p id="recommend"></p>

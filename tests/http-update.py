@@ -18,6 +18,8 @@ call('password', b'admin\n' + password)
 client.login(password)
 assert b'version=v1.4.1\n' in call('status')
 nodes, rules = call('nodes'), call('rules')
+link = call('node', b'1\n')
+assert link.startswith(b'ss://') and link.strip() not in nodes
 job_id = call('update', expected=202).decode()
 deadline = time.monotonic() + 120
 while time.monotonic() < deadline:
@@ -46,4 +48,6 @@ status = call('status')
 assert b'model=t9\n' in status and b'running=1\n' in status
 assert f'version={sys.argv[2]}\n'.encode() in status
 assert call('nodes') == nodes and call('rules') == rules
+assert call('node', b'1\n') == link
 call('logout')
+call('node', b'1\n', 403)
