@@ -1,0 +1,58 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: release-${{ github.sha }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require a tested commit on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(sh qfort9/qfort9 version)
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" == refs/tags/"$version" || "$GITHUB_REF" == refs/heads/main ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for attempt in {1..120}; do
+            state=$(gh run list --workflow test.yml --commit "$GITHUB_SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion // ""')
+            case "$state" in
+              success) exit 0 ;;
+              '') sleep 15 ;;
+              *) echo "Tests ended with $state"; exit 1 ;;
+            esac
+          done
+          exit 1
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the release
+        run: |
+          sh package.sh
+          (cd build/release && sha256sum -c SHA256SUMS)
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sh qfort9/qfort9 version)
+          gh release create "$version" build/release/{QforT9.tar.gz,SHA256SUMS,install.sh} \
+            --target "$GITHUB_SHA" --title "QforT9 $version" --notes-file RELEASE.md --latest
