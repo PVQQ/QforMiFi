@@ -26,7 +26,7 @@ class Fixture:
         self.calls, self.reject = [], {}
         self.rules = dict(default='direct', ipv6='auto', revision='a' * 32,
                           direct='mobile.hotspot\nhotspot.webui\n', proxy='# note\nexample.com\n')
-        self.status = dict(version='v1.4.1', model='t9', running=True, engine='ss',
+        self.status = dict(version='v1.4.2', model='t9', running=True, engine='ss',
                            client=True, firewall=True, ipv6='auto', active6='proxy',
                            default='direct', lan='br0', boot='manual', memory=8,
                            available=65, storage=12, recommend='ss', server='node.example:443')
@@ -236,7 +236,7 @@ class Hotspot:
 
     def __init__(self):
         self.token = 'f' * 64
-        self.status = dict(version='v1.4.1', model='t10', running=1, engine='xray', client=1,
+        self.status = dict(version='v1.4.2', model='t10', running=1, engine='xray', client=1,
                            firewall=1, ipv6='auto', active6='proxy', default='direct', lan='br0',
                            boot='sysv', rss=11672, ram_available_kib=53964, data_free_kib=1610,
                            engine_hint='xray', server='test.example:443')

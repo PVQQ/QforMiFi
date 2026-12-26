@@ -20,11 +20,12 @@ HOST = '127.0.0.1'
 API = r"""#!/bin/sh
 set -eu
 case "$1" in
-    status) printf 'model=t9\nversion=v1.4.1\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
+    status) printf 'model=t9\nversion=v1.4.2\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
     stats) printf 'rxRate=100\ntxRate=0\nmonth=unknown\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     rules) cat rules ;;
     save) cat >run/saved ;;
+    update) : >run/updated ;;
     auto) cat >run/auto ;;
     restart)
         : >run/started
@@ -197,7 +198,7 @@ def exercise(client, run, password, snapshot):
 
 
 def browser_test(origin, password, run):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     chrome = os.environ.get('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     with sync_playwright() as playwright, playwright.chromium.launch(executable_path=chrome) as browser:
@@ -221,7 +222,12 @@ def browser_test(origin, password, run):
         mobile.locator('#login button').click()
         mobile.locator('#home').wait_for(state='visible', timeout=12000)
         assert mobile.locator('#model').text_content() == 'Franklin T9'
-        assert mobile.locator('#version').text_content() == 'v1.4.1'
+        assert mobile.locator('#version').text_content() == 'v1.4.2'
+        mobile.locator('#update').click()
+        assert not (run / 'updated').exists()
+        mobile.locator('#proceed').click()
+        expect(mobile.locator('#notice')).to_contain_text('Update installed', timeout=12000)
+        assert (run / 'updated').is_file()
         # Use the real embedded page, credentials and transport on both schemes.
         # The local About reader is exercised separately against the mock modem.
         reads = []
@@ -238,7 +244,6 @@ def browser_test(origin, password, run):
 
         for action in ('t9info', 't9imei'):
             mobile.route(origin + '/ctl/' + action, about)
-        from playwright.sync_api import expect
         mobile.locator('[data-tab="tools"]').click()
         mobile.locator('#imeiHelp summary').click()
         expect(mobile.locator('#plainT9')).to_be_visible(visible=origin.startswith('http:'))
@@ -360,7 +365,53 @@ int main(int argc, char **argv) {
         server.shutdown()
 
 
+def release_roots_test():
+    """Check the old-firmware retry path against signed TLS release downloads."""
+    script = (BINARY.parents[1] / 'install.sh').read_text().split('\nmain "$@"')[0]
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        (base / 'functions').write_text(script)
+        pem = subprocess.check_output(['sh', '-c', '. ./functions; update_roots'], cwd=base)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.load_verify_locations(cadata=pem.decode('ascii'))
+        assert ctx.cert_store_stats()['x509_ca'] >= 10
+        if not os.environ.get('GITHUB_ACTIONS'):
+            return
+        # Simulate a missing trust store on the first request. Only the roots
+        # embedded in the installer may authenticate the redirected download.
+        for name in ('wget', 'curl'):
+            path = base / name
+            path.mkdir()
+            for cmd in (name, 'grep', 'cat'):
+                (path / cmd).symlink_to(shutil.which(cmd))
+            program = r"""
+. ./functions
+tmp=$PWD
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.1
+PATH=$PWD/$1
+wget() {
+    case "$1" in
+        --help) command wget --help ;;
+        --ca-certificate=*) command wget --ca-directory="$tmp" --timeout=20 --tries=2 "$@" ;;
+        *) printf 'partial'; return 5 ;;
+    esac
+}
+curl() {
+    case " $* " in
+        *' --cacert '*) command curl --capath "$tmp" --max-time 40 --retry 2 "$@" ;;
+        *) printf 'partial'; return 60 ;;
+    esac
+}
+if [ "$1" = wget ]; then unset -f curl; fi
+fetch SHA256SUMS sums
+"""
+            subprocess.run(['sh', '-c', program, 'test', name], cwd=base, check=True, timeout=100)
+            assert hashlib.sha256((base / 'sums').read_bytes()).hexdigest() == (
+                '3d978c3ce1f7c408abccdc9b3292a20cf8cb2da954dbc5d7abeee818fcd50754')
+
+
 def main():
+    release_roots_test()
     t9_test()
     parser = argparse.ArgumentParser()
     parser.add_argument('--browser', action='store_true')

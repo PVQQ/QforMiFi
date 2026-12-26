@@ -60,6 +60,8 @@ const words = {
   startAsk: ['Start QforMiFi using the saved server and routing rules?', '使用已保存的节点和规则启动 QforMiFi？'],
   stopAsk: ['Connected devices will use the hotspot directly, without proxy routing.', '已连接的设备将直连上网，流量不再经过代理。'],
   restartAsk: ['Restart QforMiFi? Connections may be interrupted briefly.', '重启 QforMiFi 可能短暂中断连接。是否继续？'],
+  updated: ['Update installed. Wait 20–30 seconds, reload this page and sign in again.', '更新已安装。请等待 20–30 秒，重新加载本页并登录。'],
+  updateFailed: ['Update failed. Check the network, device clock, certificates and free space.', '更新失败，请检查网络、设备时间、证书和可用空间。'],
   updateAsk: ['Install the latest stable release and start QforMiFi? This may take several minutes and interrupt connections.', '安装最新稳定版并启动 QforMiFi？可能需要几分钟，期间连接可能中断。'],
   switchAsk: ['Replace the saved server and start QforMiFi. Both lists are kept. Switching clients may take several minutes.', '替换已保存的节点并启动 QforMiFi。两份名单保留。更换客户端可能需要几分钟。'],
   quickAsk: ['Start routing with this link without adding it to Servers. Both lists are kept. For failover, add and use a saved server.', '使用此链接启动服务，保留分流名单，不加入节点列表。要使用自动故障切换，请在“节点”中添加并启用。'],
@@ -467,6 +469,7 @@ function error(err,name) {
   if (code==='invalid' && name==='put') return 'invalidServer'
   if (code==='invalid' && name==='restore') return 'invalidBackup'
   if (code==='conflict' && ['ping','put','use','remove'].includes(name)) return 'changed'
+  if (code==='failed' && name==='update') return 'updateFailed'
   if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
 }
@@ -508,6 +511,7 @@ async function run(name, payload) {
         }
         return
       }
+      if (hot && name==='update') { message='updated'; return }
       if (name === 'login') signed = true
       if (name === 'logout' || name === 'password') return wipe()
       if (name === 'backup') {
