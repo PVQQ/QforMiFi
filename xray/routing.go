@@ -36,25 +36,37 @@ type learnedRoute struct {
 
 type routes struct {
 	defaultProxy  bool
+	gfw           *gfwIndex
 	direct, proxy ruleList
 	mu            sync.RWMutex
 	learned       map[netip.Addr]learnedRoute
 }
 
-func (l *ruleList) add(line string) bool {
-	if name, ok := strings.CutPrefix(line, "||"); ok {
-		if len(name) == 0 || len(name) > 253 {
-			return false
-		}
-		for _, label := range strings.Split(name, ".") {
-			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+// Validate in place, without splitting each name into newly allocated labels.
+func validDomain(name []byte) bool {
+	if len(name) == 0 || len(name) > 253 {
+		return false
+	}
+	start := 0
+	for i, c := range name {
+		if c == '.' {
+			if i == start || name[i-1] == '-' {
 				return false
 			}
-			for _, c := range label {
-				if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-					return false
-				}
-			}
+			start = i + 1
+			continue
+		}
+		if i-start >= 63 || (i == start && c == '-') || !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return start < len(name) && name[len(name)-1] != '-'
+}
+
+func (l *ruleList) add(line string) bool {
+	if name, ok := strings.CutPrefix(line, "||"); ok {
+		if !validDomain([]byte(name)) {
+			return false
 		}
 		l.names[name] = true
 		return true
@@ -76,7 +88,7 @@ func (l *ruleList) add(line string) bool {
 
 // The supervisor emits a default, a bypass section and a proxy section in
 // that order. Never silently accept partial ACLs or unsupported syntax.
-func newRoutes(acl string) (*routes, error) {
+func newRoutes(acl, gfw string) (*routes, error) {
 	f, err := os.Open(acl)
 	if err != nil {
 		return nil, err
@@ -110,14 +122,26 @@ func newRoutes(acl string) (*routes, error) {
 	if list != &r.proxy {
 		return nil, bad
 	}
+	if gfw != "" {
+		if r.defaultProxy || len(r.proxy.names) != 0 || len(r.proxy.nets) != 0 {
+			return nil, bad
+		}
+		r.gfw, err = loadGFW(gfw)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
 }
 
 func (r *routes) domainProxy(name string) bool {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	if r.gfw != nil {
+		return r.gfw.match(name, r.direct.names)
+	}
 	// Match whole labels. A proxy rule wins even if a more specific name
 	// also appears in the direct list.
 	proxy := r.defaultProxy
-	name = strings.TrimSuffix(strings.ToLower(name), ".")
 	for name != "" {
 		if r.proxy.names[name] {
 			return true
@@ -234,7 +258,8 @@ func (d dnsForwarder) reply(ctx context.Context, packet []byte) []byte {
 		return nil
 	}
 	q := req.Questions[0]
-	proxy := d.routes.domainProxy(q.Name.String())
+	// As on the SS path, GFW mode never sends reverse lookups to the remote resolver.
+	proxy := (d.routes.gfw == nil || q.Type != dnsmessage.TypePTR) && d.routes.domainProxy(q.Name.String())
 	addr := d.direct
 	if proxy {
 		addr = d.remote

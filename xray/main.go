@@ -27,7 +27,7 @@ type config struct {
 	Server, UUID, SNI, PublicKey, ShortID, Fingerprint string
 	Port                                               uint32
 	Probe, IPv6                                        bool
-	LAN, DNS, ACL                                      string
+	LAN, DNS, ACL, GFW                                 string
 }
 
 var idPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -88,7 +88,7 @@ func run(path string, test bool) error {
 	}
 	var e engine
 	if !c.Probe {
-		if e.rules, err = newRoutes(c.ACL); err != nil {
+		if e.rules, err = newRoutes(c.ACL, c.GFW); err != nil {
 			return err
 		}
 	}

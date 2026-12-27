@@ -4,7 +4,7 @@ set -eu
 umask 077
 base=${MIFI_BASE:-/data/qformifi}
 case "$1" in
-    status|rules|save) exec "$base/qformifi" panel "$1" ;;
+    status|rules|save|gfw) exec "$base/qformifi" panel "$1" ;;
     start|stop|restart|update) exec "$base/qformifi" "$1" ;;
     tick)
         sh "$base/insights.sh" tick >/dev/null

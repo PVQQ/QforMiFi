@@ -34,6 +34,14 @@ forget() { for n in "$@"; do rm -f "${run:?}/${n:?}"; done; }
 
 # ---------- settings ----------
 
+# A tagged copy of the custom lists stays reversible on the dashboard.
+gfw_mode() {
+    case "$(head -n 1 "$1" 2>/dev/null)" in
+        '# qfm gfw direct'|'# qfm gfw proxy') return 0 ;;
+    esac
+    return 1
+}
+
 load() {
     SERVER='' PORT='' PASSWORD='' METHOD='' DEFAULT='' IPV6='' DNS='' LAN=''
     SNI='' PUBLIC_KEY='' SHORT_ID='' FINGERPRINT='' engine=sslocal
@@ -69,6 +77,14 @@ load() {
             chrome|firefox|safari|random) ;;
             *) die "unsupported REALITY fingerprint" ;;
         esac
+    fi
+    gfw=no
+    if gfw_mode "$base/proxy.txt"; then
+        gfw=yes
+        [ "$DEFAULT" = direct ] || die "GFW mode requires direct by default"
+        [ -r "$base/gfw.sh" ] || die "GFW helper is missing"
+        # shellcheck source=qformifi/gfw.sh
+        . "$base/gfw.sh"
     fi
     valid "$DNS" || die "DNS must be an IP address"
     case "$LAN" in ''|*[!A-Za-z0-9._-]*) die "LAN is not valid";; esac
@@ -130,6 +146,11 @@ addresses() { entries "$1" | grep -E ':|^[0-9./]+$'; }
 domains() { entries "$1" | grep -vE ':|^[0-9./]+$'; }
 
 check_lists() {
+    if gfw_mode "$base/proxy.txt"; then
+        [ -z "$(entries proxy.txt)" ] &&
+            [ "$(entries direct.txt)" = "$(printf 'mobile.hotspot\nhotspot.webui')" ] ||
+            die "GFW mode cannot contain active manual rules"
+    fi
     for f in direct.txt proxy.txt; do
         bad=$(addresses "$f" | bad_address)
         [ -z "$bad" ] || die "$f: '$bad' is not a valid address or range"
@@ -161,6 +182,7 @@ EOF
     if [ "${listener6:-}" = yes ]; then
         printf '{%s,"probe":true}\n' "$endpoint" >"$run/probe6.json"
     fi
+    if [ "$gfw" = yes ]; then endpoint="$endpoint,\"gfw\":\"$run/gfw.list\""; fi
     printf '{%s,"ipv6":%s,"lan":"%s","dns":"%s","acl":"%s/rules.acl"}\n' \
         "$endpoint" "$use6" "$lan" "$DNS" "$run" >"$run/config.json"
 }
@@ -174,7 +196,13 @@ write_config() {
         domains direct.txt | sed 's/^/||/'
         echo '[proxy_list]'
         addresses proxy.txt
-        domains proxy.txt | sed 's/^/||/'
+        if [ "$gfw" = yes ] && [ "$engine" = sslocal ]; then
+            # Only the relay's matched questions reach this loopback DNS
+            # listener. Learn their addresses via SS, leave other IPs direct.
+            echo '.*'
+        else
+            domains proxy.txt | sed 's/^/||/'
+        fi
     } >"$run/rules.acl"
 
     if [ "$engine" = xray ]; then write_xray; return; fi
@@ -197,7 +225,11 @@ write_config() {
         else
             echo "listen-address=$lan"
             echo "port=$dns_port"
-            echo "server=$lan"
+            if [ "$gfw" = yes ]; then
+                echo 'server=127.0.0.1#60056'
+            else
+                echo "server=$lan"
+            fi
             # sslocal learns which addresses to proxy from these lookups and forgets
             # them when it restarts. Do not cache, and make devices ask again soon.
             echo 'cache-size=0'
@@ -205,7 +237,9 @@ write_config() {
             domains proxy.txt | sed "s|.*|server=/&/127.0.0.1#$help_port|"
         fi
     } >"$run/dnsmasq.conf"
-    if [ "$DEFAULT" = proxy ]; then
+    if [ "$gfw" = yes ]; then
+        ss_dns=127.0.0.1 ss_dns_port=$help_port local_dns=127.0.0.1 local_dns_port=1
+    elif [ "$DEFAULT" = proxy ]; then
         ss_dns=$lan ss_dns_port=$dns_port local_dns=127.0.0.1 local_dns_port=$help_port
     else
         ss_dns=127.0.0.1 ss_dns_port=$help_port local_dns=$lan local_dns_port=53
@@ -571,19 +605,26 @@ prepare() {
 
 # Validate the same ACL and endpoint used at startup without replacing
 # configuration files or binding a second copy of a live listener.
-validate_xray() {
-    [ "$engine" = xray ] || return 0
+validate_client() {
+    [ "$engine" = xray ] || [ "$gfw" = yes ] || return 0
     executable=$run/xray
     temp=$(mktemp -d "$run/config.XXXXXX") || die "cannot create a temporary directory"
     (
         run=$temp
         trap 'rm -rf "${temp:?}"' EXIT
         trap 'exit 1' HUP INT TERM
+        if [ "$gfw" = yes ]; then
+            gfw_unpack "$base/gfw.db" "$run/gfw.list" || exit 1
+            if [ "$engine" = sslocal ]; then
+                gfw_tool "$run/gfw-tool" && "$run/gfw-tool" gfw-check "$run/gfw.list" "$gfw_count"
+                exit $?
+            fi
+        fi
         write_config "$1" && "$executable" --test -c "$run/config.json"
     )
     outcome=$?
     rm -rf "${temp:?}"
-    [ "$outcome" = 0 ] || die "Xray settings or routing lists are invalid"
+    [ "$outcome" = 0 ] || die "Client settings or routing lists are invalid"
 }
 
 # ---------- automatic IPv6 ----------
@@ -691,9 +732,15 @@ main() {
     echo $$ >"$run/main.pid"
     load
     echo "$LAN" >"$run/lan"
-    ss='' dm='' lan='' waiting='' good='' nap=''
+    ss='' dm='' relay='' lan='' waiting='' good='' nap=''
+    if [ "$gfw" = yes ]; then
+        gfw_unpack "$base/gfw.db" "$run/gfw.list" || die "GFW list unavailable"
+        if [ "$engine" = sslocal ]; then
+            gfw_tool "$run/gfw-tool" || die "GFW DNS helper unavailable"
+        fi
+    fi
     probe_pid='' listener6=no
-    trap 'cancel6; kill $ss $dm $nap 2>/dev/null; exit 0' TERM INT
+    trap 'cancel6; kill $ss $dm $relay $nap 2>/dev/null; exit 0' TERM INT
     trap '' HUP
     if [ "$IPV6" = auto ]; then init6; fi
     while :; do
@@ -701,9 +748,9 @@ main() {
         now=$(lan_ip)
         if [ -n "$now" ]; then
             if [ "$now" != "$lan" ]; then
-                kill $ss $dm 2>/dev/null
-                if [ -n "$ss$dm" ]; then wait $ss $dm 2>/dev/null; fi
-                ss='' dm=''
+                kill $ss $dm $relay 2>/dev/null
+                if [ -n "$ss$dm$relay" ]; then wait $ss $dm $relay 2>/dev/null; fi
+                ss='' dm='' relay=''
                 if [ "$IPV6" = auto ] && [ "$listener6" = no ]; then prepare6; fi
                 write_config "$now"
             fi
@@ -717,6 +764,11 @@ main() {
                 if fw_ok; then good=$seen
                 elif fw_up; then good=''; say "firewall rules set"
                 else say "could not set every firewall rule, trying again"; fi
+            fi
+            if [ "$gfw" = yes ] && [ "$engine" = sslocal ] && ! alive "$relay"; then
+                "$run/gfw-tool" gfw-dns "$run/gfw.list" "$lan" 60056 53 "$help_port" &
+                relay=$!
+                echo "$relay" >"$run/gfw.pid"
             fi
             if ! alive "$dm"; then
                 dnsmasq -k -C "$run/dnsmasq.conf" -x "$run/dnsmasq.pid" &
@@ -762,12 +814,16 @@ main() {
     done
 }
 
+gfw_ready() {
+    [ "$gfw" != yes ] || [ "$engine" != sslocal ] || alive "$(pid_of gfw)"
+}
+
 # Start the service and wait until it works. Fails if it does not.
 launch() {
     load
     check_lists
     prepare
-    validate_xray 127.0.0.1
+    validate_client 127.0.0.1
     if [ "$engine" = xray ]; then forget sslocal sslocal.sum; else forget xray xray.sum; fi
     forget main.pid sslocal.pid xray.pid
     : >"$run/log"
@@ -778,7 +834,7 @@ launch() {
     fi
     [ "$1" != boot ] || return 0
     n=0
-    until alive "$(pid_of "$engine")" && alive "$(pid_of dnsmasq)" &&
+    until alive "$(pid_of "$engine")" && alive "$(pid_of dnsmasq)" && gfw_ready &&
         { [ "$IPV6" != auto ] || [ -s "$run/ipv6.state" ]; } && fw_ok; do
         n=$((n+1))
         [ $n -lt 25 ] || { say "did not start. Last messages:"; tail -n 15 "$run/log"; return 1; }
@@ -792,6 +848,7 @@ launch() {
         tail -n 15 "$run/log"
         return 1
     fi
+    gfw_ready || { say "GFW DNS helper stopped"; return 1; }
     alive "$(pid_of dnsmasq)" || { say "dnsmasq keeps stopping. Last messages:"; tail -n 15 "$run/log"; return 1; }
     say "running. Reconnect your devices so that old connections close."
 }
@@ -813,7 +870,7 @@ boot() {
 
 # Stop the programs but leave the rules, so traffic waits instead of going direct.
 halt() {
-    for n in main probe6 sslocal xray dnsmasq; do
+    for n in main probe6 sslocal xray dnsmasq gfw; do
         p=$(pid_of $n)
         alive "$p" || continue
         kill "$p"
@@ -821,6 +878,7 @@ halt() {
         while alive "$p" && [ $i -lt 8 ]; do sleep 1; i=$((i+1)); done
         if alive "$p"; then kill -9 "$p"; fi
     done
+    forget gfw.pid gfw-tool gfw.list gfw.list.new
     forget main.pid sslocal.pid xray.pid dnsmasq.pid config.json probe6.pid probe6.json ipv6.state ipv6.state.new
 }
 
@@ -844,7 +902,7 @@ tidy() {
 
 restart() {
     check_table
-    (load; check_lists; prepare; validate_xray 127.0.0.1) || exit 1
+    (load; check_lists; prepare; validate_client 127.0.0.1) || exit 1
     load
     tidy
     launch || { say "still trying. Until it works, traffic is blocked. To go direct, run $base/qformifi stop"; return 1; }
@@ -953,13 +1011,13 @@ check() {
         work=$(mktemp -d /run/mifi.XXXXXX) || exit 1
         trap 'rm -rf "${work:?}"; exit 1' HUP INT TERM
         result=0
-        (run=$work; prepare; validate_xray "$addr") || result=1
+        (run=$work; prepare; validate_client "$addr") || result=1
         rm -rf "${work:?}" || exit 1
         trap 'exit 1' HUP INT TERM
         [ "$result" = 0 ] || exit 1
     else
         prepare
-        validate_xray "$addr"
+        validate_client "$addr"
     fi
     say "check passed"
 }
@@ -1059,7 +1117,8 @@ case "$1" in
         # shellcheck disable=SC1091
         . "$base/panel.sh" ;;
     status|main|purge) "$1" ;;
+    gfw-update) exec "$base/qformifi" panel gfw ;;
     update) exec sh "$base/update.sh" --update ;;
     log) cat "$run/boot.log" "$run/log" 2>/dev/null ;;
-    *) echo "Usage: qformifi install | start | stop | restart | status | version | log | check | web | update | uninstall | purge"; exit 2 ;;
+    *) echo "Usage: qformifi install | start | stop | restart | status | version | log | check | web | gfw-update | update | uninstall | purge"; exit 2 ;;
 esac

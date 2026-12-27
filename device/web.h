@@ -39,4 +39,9 @@ int verify_password(const byte *pwd, size_t len);
 int backup_cipher(bool encrypt, const byte *pwd, size_t plen, byte *data, size_t *len);
 void hex(char *out, const byte *buf, size_t n);
 void worker(int conn, int ipc, Identity *id);
+enum { MAX_FEED=3*1024*1024 };
+int gfw_fetch(void);
+int gfw_cli(int argc, char **argv);
+bool gfw_match(const char *domain);
+int gfw_dns(const char *lan, int port, int direct_port, int proxy_port);
 #endif

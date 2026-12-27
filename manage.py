@@ -21,7 +21,7 @@ GATEWAYS = {'a10': 'mobile.hotspot', 'turbo2': 'hotspot.webui'}
 ASSETS = {'/device.js': ('device.js', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css')}
 FIELDS = {'proxy', 'direct', 'default', 'ipv6', 'revision'}
-ACTIONS = {'status', 'rules', 'start', 'stop', 'restart', 'switch', 'update', 'save'}
+ACTIONS = {'status', 'rules', 'start', 'stop', 'restart', 'switch', 'update', 'save', 'gfw'}
 STATUS = {'invalid': 400, 'auth': 403, 'busy': 409, 'conflict': 409,
           'version': 409, 'unavailable': 409}
 
@@ -32,6 +32,11 @@ def asset_bytes(name):
     # Preserve line endings and avoid altering any multiline string.
     if name.endswith('.js') and b'`' not in data and not re.search(rb'\\\r?\n', data):
         data = re.sub(rb'(?m)^ *(?://[^\n]*)?', b'', data)
+        # Retain quoted text verbatim. Skip lines that may contain regular
+        # expressions, and keep statement boundaries for semicolon insertion.
+        compact = re.compile(rb"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")| *(=>|&&|\|\||[=,:;{}()]) *""")
+        data = b'\n'.join(line if b'/' in line else compact.sub(lambda m: m[1] or m[2], line)
+                          for line in data.split(b'\n') if line)
     if name == 'style.css':
         # Leave spaces in selectors and calc() expressions intact.
         data = re.sub(rb'\s*([{};,])\s*', rb'\1', data)
@@ -87,7 +92,7 @@ def read_status(raw):
     data = {k: lines[k] for k in ('model', 'version', 'ipv6', 'active6', 'default', 'lan', 'boot', 'server')}
     require(data['model'] in MODELS and lines['engine'] in ('sslocal', 'xray'), 'unavailable')
     data.update({k: lines[k] == '1' for k in ('running', 'firewall', 'client')})
-    data.update(serverName=lines.get('serverName'),
+    data.update(serverName=lines.get('serverName'), gfwCount=lines.get('gfwCount'), gfwDate=lines.get('gfwDate'),
                 engine='ss' if lines['engine'] == 'sslocal' else 'xray',
                 memory=mib('rss'), available=mib('ram_available_kib'), storage=mib('data_free_kib'),
                 recommend=lines.get('engine_hint', 'unknown'))
@@ -120,8 +125,8 @@ class Session:
             env.update(MIFI_HOST=self.host, MIFI_SSH_SOCKET=self.socket)
             self.run(['sh', str(ROOT / 'install.sh'), '--stdin'], data, env, 300)
         else:
-            cmd = ('panel ' if action in ('status', 'save', 'rules') else '') + action
-            raw = self.run(self.ssh + [CLI + ' ' + cmd], data, timeout=300 if action == 'update' else 120)
+            cmd = ('panel ' if action in ('status', 'save', 'rules', 'gfw') else '') + action
+            raw = self.run(self.ssh + [CLI + ' ' + cmd], data, timeout=300 if action in ('update', 'gfw') else 120)
             if action == 'rules':
                 return read_rules(raw)
             if action == 'status':

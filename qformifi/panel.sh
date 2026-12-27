@@ -8,7 +8,7 @@ panel_status() {
     service=0 client=0 firewall=0 active=unknown rss=unknown
     running && service=1
     pid=$(pid_of "$engine")
-    if alive "$pid"; then
+    if alive "$pid" && gfw_ready; then
         client=1
         rss=$(awk '/^VmRSS:/ {print $2; exit}' "/proc/$pid/status" 2>/dev/null)
     fi
@@ -26,6 +26,12 @@ panel_status() {
     # A busy or unavailable node store must not interrupt the status report.
     if server_name=$(sh "$base/nodes.sh" label 2>/dev/null); then
         printf 'serverName=%s\n' "$server_name"
+    fi
+    if [ -f "$base/gfw.db" ]; then
+        . "$base/gfw.sh"
+        if gfw_info "$base/gfw.db"; then
+            printf 'gfwCount=%s\ngfwDate=%s\n' "$gfw_count" "$gfw_date"
+        fi
     fi
     . "$base/device.sh"
     resource_report
@@ -109,6 +115,11 @@ panel_save() {
         END { if (a!=1 || b!=1) exit 1 }
     ' "$base/settings.conf" >"$edit/settings.conf" || exit 7
     ln -s "$base/$engine.gz" "$edit/$engine.gz" || exit 1
+    if gfw_mode "$edit/proxy.txt"; then
+        [ -f "$base/gfw.db" ] && [ ! -L "$base/gfw.db" ] || exit 2
+        ln "$base/gfw.db" "$edit/gfw.db" || cp "$base/gfw.db" "$edit/gfw.db" || exit 1
+        for file in gfw.sh mifiweb.gz; do ln -s "$base/$file" "$edit/$file" || exit 1; done
+    fi
     (base=$edit; load; [ "$DEFAULT" = "$route" ] && [ "$IPV6" = "$mode" ] || exit 1
      check_lists) >/dev/null 2>&1 || exit 2
     (base=$edit; check) >/dev/null 2>&1 || exit 1
@@ -168,6 +179,7 @@ panel_link() {
 }
 
 case "$2" in
+    gfw) . "$base/gfw.sh"; gfw_update ;;
     link) panel_link ;;
     status) panel_status ;;
     rules) panel_rules ;;

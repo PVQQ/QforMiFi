@@ -41,6 +41,9 @@ class Fixture:
             return self.status
         if name == 'rules':
             return self.rules
+        if name == 'gfw':
+            self.status.update(gfwCount='28482', gfwDate='2026-12-26')
+            return {}
         if name == 'save':
             if data['revision'] != self.rules['revision']:
                 raise manage.Problem('conflict')
@@ -170,6 +173,30 @@ def exercise(server, browser):
     expect(el('running')).to_have_text('Stopped')
     expect(el('save')).to_be_disabled()
     expect(el('notice')).to_have_text('Rules saved.')
+    # SSH, stopped service, and prior proxy-by-default custom rules.
+    page.locator('[data-mode="gfw"]').click()
+    expect(el('save')).to_be_disabled()
+    expect(el('gfwUpdate')).to_have_text('Download list')
+    el('gfwUpdate').click()
+    click('cancel')
+    assert ('gfw', {}) not in s.calls
+    confirm('gfwUpdate')
+    assert s.calls.count(('gfw', {})) == 1
+    expect(el('notice')).to_contain_text('Save rules to apply')
+    expect(el('gfwInfo')).to_contain_text('28482 domains')
+    expect(el('dirty')).to_be_visible()
+    confirm('save')
+    assert s.rules['default'] == 'direct' and s.rules['proxy'].startswith('# qfm gfw proxy\n')
+    expect(el('running')).to_have_text('Stopped')
+    page.reload()
+    ready()
+    expect(el('gfwPanel')).to_be_visible()
+    assert s.calls.count(('gfw', {})) == 1
+    page.locator('[data-mode="custom"]').click()
+    expect(el('default')).to_have_value('proxy')
+    expect(el('direct')).to_have_value('mobile.hotspot\nhotspot.webui\n192.0.2.0/24\n')
+    expect(el('proxy')).to_have_value('example.org\n')
+    confirm('save')
     confirm('toggle')
     confirm('restart')
     confirm('update')
@@ -271,7 +298,7 @@ class Hotspot:
         if action == 'login':
             return self.token
         if action == 'job':
-            return fields(dict(state=self.job, action=self.action, error=self.error))
+            return fields(dict(state=self.job, action=self.action, error=self.error, id='42'))
         if action == 'status':
             return fields(dict(self.status, serverName=self.nodes[self.active][0] if self.active else ''))
         if action == 'stats':
@@ -374,6 +401,11 @@ def mobile(browser):
             return route.abort()
         if action in s.reject:
             return route.fulfill(status=400, body=s.reject.pop(action))
+        if action == 'gfw':
+            assert not body
+            s.status.update(gfwCount=28482, gfwDate='2026-12-26')
+            s.job, s.action = 'done', 'gfw'
+            return route.fulfill(status=202, body='42')
         if s.hold and action == 'stats':
             s.delayed.append(route)
             return
@@ -666,6 +698,36 @@ def mobile(browser):
     el('proxy').fill('# 测试\nmy.example')
     click('presets button:last-child')
     before = el('proxy').input_value()
+    # No requests on selection. Errors and async completion retain the draft.
+    page.locator('[data-mode="gfw"]').click()
+    expect(el('gfwInfo')).to_have_text('Download the GFW list first')
+    expect(el('save')).to_be_disabled()
+    fits()
+    s.reject['gfw'] = 'failed'
+    confirm('gfwUpdate')
+    expect(el('notice')).to_contain_text('GFW list update failed')
+    expect(el('proxy')).to_have_value(before)
+    expect(el('save')).to_be_disabled()
+    confirm('gfwUpdate')
+    expect(el('notice')).to_contain_text('Save rules to apply')
+    expect(el('gfwUpdate')).to_have_text('Update list')
+    expect(el('gfwInfo')).to_contain_text('2026-12-26 UTC')
+    expect(el('proxy')).to_have_value(before)
+    click('language')
+    expect(el('gfwInfo')).to_contain_text('28482 个域名')
+    expect(el('gfwUpdate')).to_have_text('更新黑名单')
+    fits()
+    click('language')
+    confirm('save')
+    assert s.proxy.startswith(b'# qfm gfw direct\n') and s.status['default'] == 'direct'
+    assert s.direct.startswith(b'mobile.hotspot\nhotspot.webui\n#|')
+    expect(el('gfwPanel')).to_be_visible()
+    s.reject['gfw'] = 'failed'
+    confirm('gfwUpdate')
+    expect(el('gfwInfo')).to_contain_text('28482 domains')
+    expect(el('dirty')).to_be_hidden()
+    confirm('gfwUpdate')
+    expect(el('notice')).to_have_text('GFW list updated.')
     for key, policy in [('allProxy', 'proxy'), ('allDirect', 'direct')]:
         page.locator(f'[data-mode="{key}"]').click()
         expect(el('lists')).to_be_hidden()

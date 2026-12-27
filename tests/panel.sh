@@ -13,6 +13,7 @@ load() { . "$base/settings.conf"; engine=sslocal; }
 unlock() { :; }
 check() { :; }
 check_lists() { :; }
+gfw_mode() { return 1; }
 running() { [ "$scenario" != stopped ]; }
 restart() {
     echo restart >>"$temp/actions"

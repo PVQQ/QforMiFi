@@ -127,6 +127,7 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |
+| Use the GFW blacklist | In **Routing → GFW blacklist**, choose **Download list**, then **Save rules**. Use **Update list** to refresh it manually. |
 | Back up and restore | Store the encrypted `.qfm` file and its separate password safely. Use 12–128 UTF-8 bytes for the backup password. A restore replaces the active link, saved servers, failover preference, default route, IPv6 policy and both lists. DNS, Web login, traffic totals and startup settings stay local. Cross-protocol restores need a download. A stopped proxy stays stopped. |
 | Update | Save or discard drafts first. The hotspot downloads the stable release and starts routing. Accepted tasks continue if Wi-Fi drops. Reopen the page and check status and version before retrying. A manager restart clears job history and requires another sign-in. |
 
@@ -194,6 +195,16 @@ Both clients use `SERVER` and `PORT`. For Shadowsocks, `METHOD` and `PASSWORD` h
 
 Use the hotspot DNS for domain rules. With Xray, dnsmasq forwards requests to the local TCP/UDP listener on `127.0.0.1:60054`. The client sends a UDP query to the hotspot resolver for direct names or through the proxy to `DNS` for proxied names. If UDP replies are truncated, it retries over TCP through the same path to the same resolver. It remembers routing decisions for A and AAAA answers briefly in RAM. A failed proxied lookup is never retried through the carrier.
 
+### GFW blacklist
+
+Shadowsocks and Xray proxy listed domains and their subdomains. Other traffic goes direct. Local exceptions and the IPv6 policy still apply. Select **Use lists** and save to restore your custom lists and previous default route.
+
+Downloads are manual. QforMiFi uses a [fixed HTTPS source from Johnshall](https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_top500_banlist.conf) and keeps only `DOMAIN-SUFFIX,…,Proxy` rules. It removes duplicates and redundant subdomains and skips IP ranges, keywords, external rule sets and other Shadowrocket settings. The page shows the resulting count and source build date in UTC.
+
+Downloading keeps the current mode until you save. If the blacklist is already active, changed rules take effect immediately and may briefly interrupt connections. Failed updates roll back to the previous list. Backups omit the cache, so download the list on the destination hotspot before restoring a backup that uses this mode.
+
+Use hotspot DNS. Private DNS or DNS over HTTPS can bypass matching, and sites sharing an IP may follow the same route. Shadowsocks adds a DNS relay on `127.0.0.1:60056` only in this mode. Xray uses its existing DNS listener.
+
 ### Automatic IPv6
 
 **Upgrades keep your existing mode.** To opt in after upgrading, set `IPV6='auto'` in `/data/qformifi/settings.conf` and run these commands on the hotspot.
@@ -226,6 +237,7 @@ Prefix each command with `/data/qformifi/qformifi`.
 | `log` | Show available boot and runtime logs. |
 | `restart` | Apply changes. |
 | `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
+| `gfw-update` | Download or refresh the GFW blacklist without switching routing modes. |
 | `update` | Download and verify the latest stable release. Keep the model, settings and lists. |
 | `uninstall` | Stop routing and Web management and disable startup. Files and credentials remain on disk. |
 | `purge` | Type `DELETE` to remove the whole /data/qformifi directory, including settings and custom files. |
@@ -271,6 +283,8 @@ sh package.sh
 The build script fetches the pinned [Xray-core v26.12.22 source](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349), tests this project's client in `xray/` and builds ARMv7 and x86-64 binaries. The release archive in `build/release` contains both compressed ARM clients. Use the release archive for offline installs.
 
 With native GCC installed, run `sh tools/build-web.sh native` and `python3 tests/https.py --browser` to exercise real HTTP and HTTPS. Browser tests need Playwright and Chrome. Check the individual services with `sh tests/nodes.sh`, `sh tests/snapshot.sh`, `sh tests/insights.sh` and `sh tests/web-service.sh`.
+
+After the native build, run `sh tests/gfw-update.sh`, `python3 tests/gfw-dns.py` and `python3 tests/gfw-tls.py` to check updates, rollback, DNS routing and certificate validation. For a local memory test on Linux, pass `--feed sr_top500_banlist.conf` to the TLS test. It replays the file over loopback and excludes client restarts.
 
 Run `sh tests/unit.sh`, `sh tests/wizard.sh`, `sh tests/panel.sh`, `python3 tests/manager.py` and `python3 tests/hardware.py` without root. `python3 tests/browser.py` uses Playwright and Chrome with a simulated hotspot. Run `tests/network.sh` and `tests/xray-network.sh` only in separate disposable VMs. Both change networking and startup. The Shadowsocks suite also changes the root login and exercises the SSH manager.
 

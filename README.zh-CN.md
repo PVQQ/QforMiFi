@@ -127,6 +127,7 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 | 切换节点 | 最多保存 12 个节点。快速切换不会自动保存新链接。同协议切换无需下载程序。跨协议需要联网下载另一客户端并留足空间。切换后会启动分流。 |
 | 自动故障切换 | 先启用已保存的节点，再添加同协议、不同地址或端口的备用节点。有移动网络路由时，约每分钟检测一次，连续三次 TCP 连接失败才尝试可连通的备用节点。切换后等五分钟再检测。TCP 延迟无法验证账号、UDP 或实际网速。 |
 | 修改分流 | 点选 Spotify、YouTube、Netflix、Disney+、Google 或 ChatGPT，核对域名后保存。全局代理和全局直连会把原名单保留为注释。本地地址和 IPv6 策略仍然生效。要完全绕过客户端，请停止代理。 |
+| 启用 GFW 黑名单 | 进入「分流 → GFW 黑名单」，先点「下载黑名单」，再点「保存规则」。以后可点「更新黑名单」手动刷新。 |
 | 备份与恢复 | 妥善保管加密的 `.qfm` 文件，另存独立的备份密码。备份密码长度为 12 至 128 个 UTF-8 字节。恢复会覆盖当前链接、节点库、故障切换偏好、默认策略、IPv6 和两份名单。本机 DNS、管理密码、流量累计和自启设置保持不变。跨协议恢复需要下载。原先停用的代理保持停用。 |
 | 在线更新 | 先保存或放弃草稿。热点下载稳定版并启动分流。已受理的任务在手机断开 Wi-Fi 后仍会继续。重新打开页面，先确认状态和版本再决定是否重试。管理服务重启会清空任务记录，需要重新登录。 |
 
@@ -194,6 +195,16 @@ example.org
 
 按域名分流需要客户端使用热点 DNS。选择 Xray 后，dnsmasq 会把请求交给本机 `127.0.0.1:60054` 上的 TCP/UDP 监听服务。直连域名通过 UDP 查询热点的解析器，代理域名通过代理查询 `DNS` 指定的服务器。UDP 应答被截断时，沿同一路径向同一解析器改用 TCP 重试。Xray 在内存中短暂记录 A 和 AAAA 应答对应的分流选择。代理查询失败时不会再向运营商查询。
 
+### GFW 黑名单
+
+Shadowsocks 和 Xray 都支持此模式。只有名单内的域名和子域名走代理，其余流量直连。本地例外和 IPv6 策略仍然生效。切回「按名单」并保存，即可恢复自定义名单和原来的默认策略。
+
+黑名单仅支持手动更新。QforMiFi 从 [Johnshall 的固定 HTTPS 地址](https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_top500_banlist.conf) 读取规则，仅保留 `DOMAIN-SUFFIX,…,Proxy`，去掉重复项和已被上级域名覆盖的子域名，跳过 IP 网段、关键词、外部规则集和其他 Shadowrocket 设置。页面显示精简后的域名数量和源文件的 UTC 生成日期。
+
+首次下载后，保存规则才会切换模式。黑名单模式运行期间，更新后的规则会立即生效，连接可能短暂中断。更新失败会回退到原名单。备份不含黑名单缓存，恢复使用此模式的备份前，请先在目标热点下载黑名单。
+
+请让联网设备使用热点 DNS。私人 DNS 或 DNS over HTTPS 可能导致域名无法匹配，共用 IP 的网站也可能走同一条线路。仅在此模式下，Shadowsocks 会在本机 `127.0.0.1:60056` 增加 DNS 转发服务。Xray 沿用现有的 DNS 监听端口。
+
 ### IPv6 自动检测
 
 **升级会保留原有模式。** 升级后想启用自动检测，请在 `/data/qformifi/settings.conf` 中把原来的设置改成 `IPV6='auto'`，再在热点上运行以下命令。
@@ -226,6 +237,7 @@ example.org
 | `log` | 查看现有启动日志和运行日志。 |
 | `restart` | 重启并应用修改。 |
 | `stop` / `start` | 临时恢复直连，直到下次启动或重启设备。用 start 可立即恢复分流。 |
+| `gfw-update` | 下载或更新 GFW 黑名单，保持当前分流模式。 |
 | `update` | 下载并校验最新稳定版，保留机型、配置和名单。 |
 | `uninstall` | 停止代理和管理服务，取消开机自启。程序文件和密码仍保留在设备上。 |
 | `purge` | 输入 `DELETE` 确认后删除整个 /data/qformifi 目录，包括配置和自行添加的文件。 |
@@ -271,6 +283,8 @@ sh package.sh
 脚本会拉取固定的 [Xray-core v26.12.22 源码](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349)，测试本仓库 `xray/` 下的客户端，并构建 ARMv7 和 x86-64 程序。`build/release` 中的发行包包含两种压缩后的 ARM 客户端，离线安装请使用发行包。
 
 本机安装 GCC 后可运行 `sh tools/build-web.sh native` 和 `python3 tests/https.py --browser` 测试真实 HTTP 和 HTTPS。浏览器测试需要 Playwright 和 Chrome。用 `sh tests/nodes.sh`、`sh tests/snapshot.sh`、`sh tests/insights.sh` 和 `sh tests/web-service.sh` 检查各项功能。
+
+完成本机构建后，运行 `sh tests/gfw-update.sh`、`python3 tests/gfw-dns.py` 和 `python3 tests/gfw-tls.py`，验证黑名单更新、失败回退、DNS 分流和证书校验。在 Linux 上可给 TLS 测试加上 `--feed sr_top500_banlist.conf`，通过本地回放测量更新期间的内存峰值，测量范围不含客户端重启。
 
 无需 root 即可运行 `sh tests/unit.sh`、`sh tests/wizard.sh`、`sh tests/panel.sh`、`python3 tests/manager.py` 和 `python3 tests/hardware.py`。`python3 tests/browser.py` 通过 Playwright 和 Chrome 操作模拟热点页面。请仅在两台独立、可销毁的虚拟机中分别运行 `tests/network.sh` 和 `tests/xray-network.sh`。两者会改动网络和启动配置，Shadowsocks 测试还会更改 root 登录设置并验证 SSH 管理。
 

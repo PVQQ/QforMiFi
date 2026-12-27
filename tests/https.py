@@ -26,6 +26,7 @@ case "$1" in
     node) read -r id; test "$id" = 1 && echo 'ss://YWVzLTI1Ni1nY206a2V5@192.0.2.10:8388' ;;
     rules) cat rules ;;
     save) cat >run/saved ;;
+    gfw) : >run/list-refreshed ;;
     update) : >run/updated ;;
     auto) cat >run/auto ;;
     restart)
@@ -126,6 +127,8 @@ def exercise(client, run, password, snapshot):
     assert not call('/.web.auth', expected=404)
     call('/', headers={'Host': 'localhost'}, expected=400)
     call('status', expected=403)
+    call('gfw', expected=403)
+    assert not (run / 'list-refreshed').exists()
     call('save', b'ignored', 403)
     assert not (run / 'saved').exists()
     client.login(password)
@@ -142,6 +145,10 @@ def exercise(client, run, password, snapshot):
     call('auto', b'0\r', 400)
     assert (run / 'auto').read_bytes() == b'1\n'
     assert client.job()['state'] == 'idle'
+    call('gfw', b'url', 400)
+    assert not (run / 'list-refreshed').exists()
+    client.finished(call('gfw', expected=202).decode(), 'gfw')
+    assert (run / 'list-refreshed').exists()
     frame = rules(b'example.org\n')
     client.finished(call('save', frame, 202).decode(), 'save')
     assert (run / 'saved').read_bytes() == frame
