@@ -22,6 +22,8 @@ with connect('192.168.0.1') as session:
     status = session.call('status', {})
     assert status['client'] and status['running'] and status['firewall']
     assert status['engine'] == 'ss' and status['model'] == 't9'
+    assert status['serverName'] == 'Original'
+    assert status['server'] == os.environ['TEST_NODE'].split('#')[0].rsplit('@', 1)[1]
     original = session.call('rules', {})
     updated = dict(original, proxy=original['proxy'] + '\n# 测试\nexample.org')
     reject('invalid', dict(original, direct='!bad name'))

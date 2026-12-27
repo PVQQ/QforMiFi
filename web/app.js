@@ -22,8 +22,8 @@ const words = {
   update: ['Update', '在线更新'],
   server: ['Server', '当前节点'],
   switch: ['Switch server', '切换节点'],
-  reveal: ['Show', '显示'],
-  mask: ['Hide', '隐藏'],
+  unsaved: ['Not in server list','未保存到节点列表'],
+  noName: ['Name unavailable','名称暂不可用'],
   memory: ['Client memory', '客户端内存占用'],
   available: ['Free RAM', '可用内存'],
   storage: ['Free space on /data', '/data 可用空间'],
@@ -143,6 +143,16 @@ const words = {
   secretTip: ['12–128 UTF-8 bytes.','长度为 12–128 个 UTF-8 字节。'],
   presets: ['Tap to add or remove common domains on the proxy list. Review and save to apply.','点选可添加或移除代理名单中的常用域名，核对后保存生效。'],
   custom: ['Use lists','按名单'], allDirect: ['All direct','全局直连'], allProxy: ['All proxy','全局代理'],
+  gfwMode: ['GFW blacklist','GFW 黑名单'],
+  gfwTip: ['Proxy listed domains and subdomains only. Everything else goes direct.','仅名单内域名和子域名走代理，其余直连。'],
+  getList: ['Download list','下载黑名单'],
+  gfw: ['Update list','更新黑名单'],
+  gfwAsk: ['Download domain suffixes from Johnshall? If this mode is active, connections may briefly drop.','从 Johnshall 下载域名后缀名单？若已开启黑名单模式，连接可能短暂中断。'],
+  gfwMissing: ['Download the GFW list first','请先下载 GFW 黑名单'],
+  domains: ['domains','个域名'],
+  gfwDone: ['GFW list updated.','黑名单已更新。'],
+  gfwPending: ['GFW list updated. Save rules to apply your edits.','黑名单已更新。点「保存规则」应用本次修改。'],
+  gfwFailed: ['GFW list update failed. Check connectivity, time and storage.','黑名单更新失败，请检查网络、时间和存储空间。'],
   modeTip: ['Local exceptions remain. Return to Use lists to restore your rules.','本地地址仍直连。切回按名单即可恢复原规则。']
 }
 const hot = window.hotspot
@@ -155,7 +165,7 @@ let zh = navigator.language.startsWith('zh')
 const t = key => words[key]?.[zh ? 1 : 0] || '—'
 let info, rules, lastRead, action, message, failure, token, selected
 let signing, sample
-let dirty = false, busy = false, reveal = false, writing = false
+let dirty = false, busy = false, writing = false
 let signed = !hot, tab = 'home', mode = 'custom'
 let stats, nodes, checks, log, lastStats, polling, latency = {}
 // Keep only the local session token across reloads. Never save a server link.
@@ -197,9 +207,8 @@ function showStatus() {
   $('version').textContent = info?.version || ''
   $('time').textContent = lastRead?.toLocaleTimeString(zh ? 'zh-CN' : 'en-GB') || ''
   $('engine').textContent = !info ? '—' : info.engine === 'ss' ? 'Shadowsocks' : 'VLESS + REALITY + Vision'
-  $('address').textContent = !info?.server ? '—' : reveal ? info.server : '••••••••••••'
-  $('reveal').textContent = t(reveal ? 'mask' : 'reveal')
-  $('reveal').disabled = busy || !info?.server
+  $('serverName').textContent = !info ? '' : info.serverName==='' ? t('unsaved') : info.serverName ?? t('noName')
+  set('address',info?.server)
   for (const key of ['memory', 'available', 'storage']) {
     $(key).textContent = Number.isFinite(info?.[key]) ? info[key] + ' MiB' : '—'
   }
@@ -211,16 +220,17 @@ function showStatus() {
   $('toggle').querySelector('span').textContent = t($('toggle').dataset.action)
 }
 
-// A global mode keeps a reversible, commented copy of both lists on the device.
+// Preset modes keep a reversible, commented copy of both lists on the device.
 // Only unwrap our exact format. Hand-edited lists always remain visible.
 const admin = 'mobile.hotspot\nhotspot.webui\n'
+const hasGfw = () => info?.gfwCount>0 && info.gfwDate
 function draft() {
   const d = Object.fromEntries(fields.map(k => [k, value(k)]))
   if (mode !== 'custom') {
     const hide = x => x.replace(/^/gm, '#|')
     d.direct = admin + hide(d.direct)
-    d.proxy = '# qfm ' + d.default + '\n' + hide(d.proxy)
-    d.default = mode === 'allDirect' ? 'direct' : 'proxy'
+    d.proxy = '# qfm ' + (mode==='gfw'?'gfw ':'') + d.default + '\n' + hide(d.proxy)
+    d.default = mode === 'allProxy' ? 'proxy' : 'direct'
   }
   return d
 }
@@ -229,12 +239,12 @@ function fill(d) {
   for (const k of fields) rules[k] = d[k].replace(/\r\n?/g,'\n')
   for (const k of fields) $(k).value = rules[k]
   mode = 'custom'
-  const m = /^# qfm (direct|proxy)\n/.exec(rules.proxy)
+  const m = /^# qfm (gfw )?(direct|proxy)\n/.exec(rules.proxy)
   if (!m || !rules.direct.startsWith(admin)) return
   const a = rules.direct.slice(admin.length), b = rules.proxy.slice(m[0].length)
   if (a.split('\n').concat(b.split('\n')).every(x => x.startsWith('#|'))) {
-    mode = rules.default === 'direct' ? 'allDirect' : 'allProxy'
-    $('default').value = m[1]
+    mode = m[1] ? 'gfw' : rules.default === 'direct' ? 'allDirect' : 'allProxy'
+    $('default').value = m[2]
     $('direct').value = a.replace(/^#\|/gm, '')
     $('proxy').value = b.replace(/^#\|/gm, '')
   }
@@ -284,6 +294,11 @@ function editor() {
   for (const b of $all('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode)
   $('lists').hidden = $('policy').hidden = mode !== 'custom'
   $('modeTip').hidden = mode === 'custom'
+  $('gfwPanel').hidden = mode!=='gfw'
+  const ready = hasGfw()
+  set('gfwUpdate',t(ready?'gfw':'getList'))
+  $('gfwUpdate').disabled = !info
+  set('gfwInfo',ready ? info.gfwCount+' '+t('domains')+' · '+info.gfwDate+' UTC' : t('gfwMissing'))
   $('defaultTip').textContent = rules ? t(value('default') + 'Tip') : ''
   $('ipv6Tip').textContent = rules ? t((value('ipv6') === 'proxy' ? 'force' : value('ipv6')) + 'Tip') : ''
   $('dirty').hidden = !dirty
@@ -292,7 +307,7 @@ function editor() {
   $('refresh').disabled = busy
   for (const b of $all('[data-action],#list button')) b.disabled = busy || !info || dirty
   if (!info?.running) $('restart').disabled = true
-  $('save').disabled = busy || !info || !dirty || large
+  $('save').disabled = busy || !info || !dirty || large || mode==='gfw' && !ready
   $('discard').disabled = busy || !dirty
   $('add').disabled ||= nodes?.nodes.length >= 12
   $('failover').disabled ||= !nodes
@@ -432,6 +447,7 @@ function error(err,name) {
   if (code==='invalid' && name==='restore') return 'invalidBackup'
   if (code==='conflict' && ['node','ping','put','use','remove'].includes(name)) return 'changed'
   if (code==='failed' && name==='update') return 'updateFailed'
+  if (name==='gfw' && ['invalid','failed'].includes(code)) return 'gfwFailed'
   if (code==='failed' && name==='ping') return 'tcpFailed'
   return !hot ? ({auth:'token',offline:'ssh'}[code] || code) : code
 }
@@ -447,7 +463,6 @@ async function run(name, payload) {
   writing = !['refresh','discard','login','logs','diagnose','ping','node'].includes(name)
   message = writing ? 'waiting' : 'reading'
   failure = null
-  reveal = false
   if (name==='diagnose' || tab!=='tools' || name==='restore') checks = null
   if (name==='logs' || tab!=='tools' || name==='restore') log = null
   if (name==='refresh') latency = {}
@@ -476,6 +491,7 @@ async function run(name, payload) {
       if (name === 'logs') { log = result.text || t('none'); return }
       if (name === 'diagnose') { checks = result; return }
       if (name === 'save') { rules = null; message = 'saved' }
+      if (name==='gfw') message=dirty?'gfwPending':'gfwDone'
       if (name === 'restore') rules = null
       latency = {}
     }
@@ -493,7 +509,13 @@ async function run(name, payload) {
     info = await request('status')
     signed = true
     lastRead = new Date()
-    if (hot && tab==='home') await readings()
+    if (hot && tab==='home') {
+      // A missing traffic sample does not invalidate the server we just read.
+      try { await readings() } catch (err) {
+        if (err==='auth') throw err
+        stats = lastStats = null
+      }
+    }
     if (hot && tab==='nodes') nodes = await request('nodes')
     if ((!hot || tab==='routes') && (!dirty || name==='discard' || name==='save')) {
       fill(await request('rules'))
@@ -520,7 +542,7 @@ async function run(name, payload) {
       if (!signed && name==='refresh') failure = null
       wipe()
     } else if (failure==='tcpFailed') latency[payload.id] = -1
-    else if (!['invalid','invalidServer','invalidBackup','conflict','busy','rate'].includes(failure)) {
+    else if (!['invalid','invalidServer','invalidBackup','conflict','busy','rate','gfwFailed','gfwMissing'].includes(failure)) {
       info = lastRead = stats = lastStats = null
       if (!dirty || !rules) {
         rules = null
@@ -667,7 +689,8 @@ function ask(name,n,link='') {
   clearSecret()
   action = name
   selected = n
-  const key = name==='failover' ? nodes.auto?'disable':'enable' : name
+  const key = name==='failover' ? nodes.auto?'disable':'enable' :
+    name==='gfw' && !hasGfw() ? 'getList' : name
   set('title', t(key) + (n ? ' · '+n.name : ''))
   set('proceed',t(['add','edit'].includes(name)?'store':key))
   set('explain',t(name==='failover'?'autoSwitch':name==='save' && !info.running?'saveStopped':
@@ -726,6 +749,7 @@ function submit() {
 for (const b of $all('[data-action]')) b.onclick = () =>
   ['diagnose','logs'].includes(b.dataset.action) ? run(b.dataset.action) : ask(b.dataset.action)
 for (const b of $all('[data-mode]')) b.onclick = () => { mode=b.dataset.mode; $('edit').oninput() }
+$('gfwUpdate').onclick = () => ask('gfw')
 for (const b of $all('[data-tab]')) b.onclick = () => {
   tab=b.dataset.tab
   run('refresh')
@@ -738,7 +762,6 @@ $('logout').onclick = () => dirty ? ask('logout') : run('logout')
 $('export').onclick = () => download(new Blob([log],{type:'text/plain'}),'log.txt')
 $('language').onclick = () => { zh=!zh; render() }
 $('refresh').onclick = () => run('refresh')
-$('reveal').onclick = () => { reveal=!reveal; showStatus() }
 $('edit').oninput = () => {
   if (message && !failure) { message=null; $('notice').hidden=true }
   editor()
@@ -760,7 +783,6 @@ addEventListener('beforeunload', e => {
 })
 addEventListener('pagehide', () => {
   clearSecret()
-  reveal = false
   if (hot) wipe()
   render()
 })

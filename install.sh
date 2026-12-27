@@ -4,7 +4,7 @@
 # sh install.sh [--local] [--check] [--stdin | 'ss://...' | 'vless://...']
 # sh install.sh [--local] --wizard
 
-url=https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
+url=https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0
 case "${MIFI_MODEL:-}" in
     turbo2) gateway=hotspot.webui ;;
     a10) gateway=mobile.hotspot ;;
@@ -232,7 +232,7 @@ fi
 gzip -t probe6.gz
 gzip -t mifiweb.gz
 if [ -s $base/settings.conf ]; then cp $base/settings.conf settings.conf; fi
-for f in direct.txt proxy.txt; do
+for f in direct.txt proxy.txt gfw.db; do
     if [ -f $base/$f ]; then cp $base/$f $f; fi
 done
 if [ -s $base/settings.conf ]; then
@@ -578,6 +578,7 @@ wizard_confirm() {
 
 main() {
     here='' action=install wizard='' node='' archive=QforMiFi.tar.gz
+    if [ "${1:-}" = --gfw-roots ]; then update_roots; return; fi
     if [ "${1:-}" = --parse ]; then read_link; return; fi
     if [ "${1:-}" = --node ]; then
         IFS= read -r link || die "missing node"
@@ -710,7 +711,7 @@ main() {
     elif grep -q "^METHOD='vless'$" "$tmp/qformifi/server.new"; then engines=$xr
     else engines=$ss; fi
     if [ -n "$wizard" ]; then wizard_confirm; fi
-    for f in qformifi device.sh panel.sh web.sh web-api.sh insights.sh nodes.sh snapshot.sh mifiweb.gz LICENSE.mbedtls settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
+    for f in qformifi device.sh panel.sh web.sh web-api.sh insights.sh nodes.sh snapshot.sh gfw.sh mifiweb.gz LICENSE.mbedtls settings.conf proxy.txt direct.txt probe6.gz LICENSE.musl README.txt LICENSE.domain-list-community $engines; do
         case "$f" in
             *.gz)
                 gzip -t "$src/qformifi/$f" || die "the files are damaged. Download them again."

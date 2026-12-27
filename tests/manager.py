@@ -32,7 +32,7 @@ class Transport(unittest.TestCase):
     def test_reject_before_ssh(self):
         for action, data in [('reboot', {}), ('start', {'cmd': 'uptime'}), ('stop', []),
                              ('switch', {'link': 'ss://bad\naddress'}), ('switch', {'link': []}),
-                             ('switch', {'link': 'file:///tmp/test'})]:
+                             ('switch', {'link': 'file:///tmp/test'}), ('gfw', {'url': 'http://example.test'})]:
             with self.assertRaises(manage.Problem):
                 self.session.call(action, data)
         for fields in [{'proxy': '好'*11000}, {'direct': 'a\x00'}, {'ipv6': 'other'},
@@ -43,6 +43,27 @@ class Transport(unittest.TestCase):
         for host in ['-oProxyCommand', 'user@localhost', 'abc def', 'a\n']:
             with self.assertRaises(manage.Problem), manage.connect(host):
                 self.fail()
+
+    def test_manual_gfw(self):
+        self.assertEqual(self.session.call('gfw', {}), {})
+        args, data = self.session.run.call_args.args
+        self.assertEqual(args[-1], manage.CLI + ' panel gfw')
+        self.assertEqual(data, b'')
+
+    def test_script_compaction(self):
+        # Keep token boundaries at newlines and preserve spaces in literals.
+        source = br"""const title = 'a\'s = x : y'
+    const button = () => "yes (or) no"
+    const pattern = /a = b/
+    return
+    { title }
+"""
+        with patch.object(Path, 'read_bytes', return_value=source):
+            script = manage.asset_bytes('app.js')
+        self.assertIn(br"'a\'s = x : y'", script)
+        self.assertIn(b'"yes (or) no"', script)
+        self.assertIn(b'/a = b/', script)
+        self.assertIn(b'return\n{', script)
 
     def test_switch(self):
         with patch.dict('os.environ', {'MIFI_LAN': 'invalid', 'MIFI_MODEL': 't9'}):
@@ -64,7 +85,7 @@ class Transport(unittest.TestCase):
         for model in manage.MODELS:
             for engine in ['xray', 'sslocal']:
                 raw = f'''model={model}
-version=v1.4.3
+version=v1.5.0
 boot=manual
 lan=br0
 engine={engine}
@@ -82,6 +103,15 @@ active6=block
 PASSWORD=test-secret
 '''
                 result = manage.read_status(raw.encode())
+                self.assertIsNone(result['serverName'])
+                self.assertIsNone(result['gfwCount'])
+                downloaded = manage.read_status(raw.encode() + b'gfwCount=28482\ngfwDate=2026-12-26\n')
+                self.assertEqual(downloaded['gfwCount'], '28482')
+                self.assertEqual(downloaded['gfwDate'], '2026-12-26')
+                name = '华盛顿=DC\u2028server=other:80'
+                named = manage.read_status((raw + 'serverName=' + name + '\n').encode())
+                self.assertEqual(named['serverName'], name)
+                self.assertEqual(named['server'], 'example.org:443')
                 self.assertNotIn('test-secret', str(result))
                 self.assertEqual(result['memory'], 2)
                 self.assertIsNone(result['storage'])

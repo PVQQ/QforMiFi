@@ -20,12 +20,13 @@ HOST = '127.0.0.1'
 API = r"""#!/bin/sh
 set -eu
 case "$1" in
-    status) printf 'model=t9\nversion=v1.4.3\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
+    status) printf 'model=t9\nversion=v1.5.0\nengine=sslocal\nrunning=1\nrss=8192\nserver=192.0.2.1:443\nserverName=新节点\nlan=br0\nboot=sysv\nclient=1\nfirewall=1\nipv6=auto\nactive6=block\ndefault=direct\n' ;;
     stats) printf 'rxRate=100\ntxRate=0\nmonth=unknown\nclient=192.168.0.2\t02:11:22:33:44:55\tphone\n' ;;
     nodes) printf 'auto\t1\n1\t新节点\tss\t1\n2\tSecond\txray\t0\n' ;;
     node) read -r id; test "$id" = 1 && echo 'ss://YWVzLTI1Ni1nY206a2V5@192.0.2.10:8388' ;;
     rules) cat rules ;;
     save) cat >run/saved ;;
+    gfw) : >run/list-refreshed ;;
     update) : >run/updated ;;
     auto) cat >run/auto ;;
     restart)
@@ -126,6 +127,8 @@ def exercise(client, run, password, snapshot):
     assert not call('/.web.auth', expected=404)
     call('/', headers={'Host': 'localhost'}, expected=400)
     call('status', expected=403)
+    call('gfw', expected=403)
+    assert not (run / 'list-refreshed').exists()
     call('save', b'ignored', 403)
     assert not (run / 'saved').exists()
     client.login(password)
@@ -142,6 +145,10 @@ def exercise(client, run, password, snapshot):
     call('auto', b'0\r', 400)
     assert (run / 'auto').read_bytes() == b'1\n'
     assert client.job()['state'] == 'idle'
+    call('gfw', b'url', 400)
+    assert not (run / 'list-refreshed').exists()
+    client.finished(call('gfw', expected=202).decode(), 'gfw')
+    assert (run / 'list-refreshed').exists()
     frame = rules(b'example.org\n')
     client.finished(call('save', frame, 202).decode(), 'save')
     assert (run / 'saved').read_bytes() == frame
@@ -214,8 +221,11 @@ def browser_test(origin, password, run):
         mobile.locator('#login button').click()
         mobile.locator('#home').wait_for(state='visible', timeout=12000)
         assert mobile.locator('#model').text_content() == 'Franklin T9'
-        assert mobile.locator('#version').text_content() == 'v1.4.3'
+        assert mobile.locator('#version').text_content() == 'v1.5.0'
         expect(mobile.locator('header #local + #version')).to_be_visible()
+        expect(mobile.locator('#serverName')).to_have_text('新节点')
+        expect(mobile.locator('#address')).to_have_text('192.0.2.1:443')
+        expect(mobile.locator('#reveal')).to_have_count(0)
         mobile.locator('#update').click()
         assert not (run / 'updated').exists()
         mobile.locator('#proceed').click()

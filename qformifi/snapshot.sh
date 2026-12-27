@@ -87,7 +87,7 @@ keep_engine() {
     bundle=$work/bundle
     mkdir -p "$bundle/qformifi"
     cp "$base/update.sh" "$bundle/install.sh"
-    for file in qformifi panel.sh device.sh nodes.sh insights.sh snapshot.sh web.sh web-api.sh \
+    for file in qformifi panel.sh device.sh nodes.sh insights.sh snapshot.sh gfw.sh web.sh web-api.sh \
                 mifiweb.gz LICENSE.mbedtls README.txt settings.conf proxy.txt direct.txt probe6.gz \
                 LICENSE.musl LICENSE.domain-list-community sslocal.gz LICENSE.shadowsocks-rust \
                 xray.gz LICENSE.Xray LICENSES.xray.gz; do
@@ -164,6 +164,15 @@ mkdir "$old" "$next"
 if [ "$1" = restore ]; then
     head -c 196001 >"$next/data"
     validate "$next" 2>/dev/null
+    # Backups keep user policy and lists, not a third-party feed. Check the
+    # destination cache before stopping or replacing any part of the service.
+    if head -n 1 "$next/proxy.txt" | grep -Eq '^# qfm gfw (direct|proxy)$'; then
+        [ -r "$base/gfw.sh" ] || exit 11
+        # shellcheck source=qformifi/gfw.sh
+        . "$base/gfw.sh"
+        gfw_unpack "$base/gfw.db" "$work/gfw.list" 2>/dev/null || exit 11
+        rm -f "$work/gfw.list"
+    fi
 fi
 capture "$old" 2>/dev/null
 validate "$old" 2>/dev/null

@@ -79,6 +79,7 @@ static const char *error_code(int rc) {
         case 8:return "recovery";
         case 9:return "auth";
         case 10:return "rate";
+        case 11:return "gfwMissing";
         default:return "failed";
     }
 }
@@ -204,7 +205,7 @@ static int dispatch(Request *req, byte *data, size_t *len, int *status) {
         {"status",0,0,1},{"rules",0,0,1},{"stats",0,0,1},{"diagnose",0,0,1},
         {"logs",0,0,1},{"nodes",0,0,1},{"node",3,0,1},{"ping",3,0,1},{"auto",2,0,0},
         {"put",8300,0,0},{"remove",3,0,0},{"use",3,1,0},{"switch",8193,1,0},
-        {"save",65664,1,0},{"start",0,1,0},{"restart",0,1,0},{"stop",0,1,0},{"update",0,1,0}
+        {"gfw",0,1,0},{"save",65664,1,0},{"start",0,1,0},{"restart",0,1,0},{"stop",0,1,0},{"update",0,1,0}
     };
     for (size_t i=0;i<sizeof ops/sizeof ops[0];i++) {
         const struct Op *op=ops+i;
@@ -379,6 +380,7 @@ int main(int argc, char **argv) {
     struct rlimit no_core={0,0};
     setrlimit(RLIMIT_CORE,&no_core);
     umask(077);
+    if (argc>1 && !strncmp(argv[1],"gfw-",4)) return gfw_cli(argc,argv);
     if (argc==4 && !strcmp(argv[1],"ping")) return ping_server(argv[2],argv[3]);
     if (argc==2 && !strcmp(argv[1],"reset")) {
         static const byte pass[]="admin";

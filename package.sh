@@ -26,7 +26,7 @@ pack() {
     docs/hotspots.md docs/hotspots.zh-CN.md docs/access.md docs/access.zh-CN.md tools/hotspot-check.sh tools/build-probe6.sh tools/probe6.c \
     qformifi/LICENSE.musl qformifi/probe6.gz qformifi/LICENSE.domain-list-community qformifi/LICENSE.shadowsocks-rust \
     qformifi/README.txt qformifi/direct.txt qformifi/proxy.txt qformifi/qformifi \
-    qformifi/web.sh qformifi/web-api.sh qformifi/insights.sh qformifi/nodes.sh qformifi/snapshot.sh qformifi/mifiweb.gz qformifi/LICENSE.mbedtls \
+    qformifi/web.sh qformifi/web-api.sh qformifi/insights.sh qformifi/nodes.sh qformifi/snapshot.sh qformifi/gfw.sh qformifi/mifiweb.gz qformifi/LICENSE.mbedtls \
     qformifi/device.sh qformifi/panel.sh qformifi/settings.conf qformifi/sslocal.gz
     gzip -9cn build/QforMiFi.tar >"$out/$name.tar.gz"
 }

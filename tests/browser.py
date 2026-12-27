@@ -27,10 +27,10 @@ class Fixture:
         self.calls, self.reject = [], {}
         self.rules = dict(default='direct', ipv6='auto', revision='a' * 32,
                           direct='mobile.hotspot\nhotspot.webui\n', proxy='# note\nexample.com\n')
-        self.status = dict(version='v1.4.3', model='t9', running=True, engine='ss',
+        self.status = dict(version='v1.5.0', model='t9', running=True, engine='ss',
                            client=True, firewall=True, ipv6='auto', active6='proxy',
                            default='direct', lan='br0', boot='manual', memory=8,
-                           available=65, storage=12, recommend='ss', server='node.example:443')
+                           available=65, storage=12, recommend='ss', server='node.example:443', serverName='DC · 01')
 
     def call(self, name, data):
         manage.request_data(name, data)
@@ -41,6 +41,9 @@ class Fixture:
             return self.status
         if name == 'rules':
             return self.rules
+        if name == 'gfw':
+            self.status.update(gfwCount='28482', gfwDate='2026-12-26')
+            return {}
         if name == 'save':
             if data['revision'] != self.rules['revision']:
                 raise manage.Problem('conflict')
@@ -109,13 +112,19 @@ def exercise(server, browser):
     expect(el('directCount')).to_have_text('2')
     expect(el('proxyCount')).to_have_text('1')
     expect(el('save')).to_be_disabled()
-    assert s.status['server'] not in page.content()
-    click('reveal')
+    expect(el('reveal')).to_have_count(0)
+    expect(el('serverName')).to_have_text('DC · 01')
     expect(el('address')).to_have_text(s.status['server'])
     fits()
     page.reload()
     ready()
-    assert s.status['server'] not in page.content()
+    expect(el('serverName')).to_have_text('DC · 01')
+    expect(el('address')).to_have_text('node.example:443')
+    name = s.status.pop('serverName')
+    click('refresh')
+    expect(el('serverName')).to_have_text('Name unavailable')
+    expect(el('address')).to_have_text('node.example:443')
+    s.status['serverName'] = name
     page.evaluate("location.hash = 'expired'")
     expect(el('notice')).to_contain_text('full URL')
     page.evaluate('value => location.hash = value', server.token)
@@ -164,6 +173,30 @@ def exercise(server, browser):
     expect(el('running')).to_have_text('Stopped')
     expect(el('save')).to_be_disabled()
     expect(el('notice')).to_have_text('Rules saved.')
+    # SSH, stopped service, and prior proxy-by-default custom rules.
+    page.locator('[data-mode="gfw"]').click()
+    expect(el('save')).to_be_disabled()
+    expect(el('gfwUpdate')).to_have_text('Download list')
+    el('gfwUpdate').click()
+    click('cancel')
+    assert ('gfw', {}) not in s.calls
+    confirm('gfwUpdate')
+    assert s.calls.count(('gfw', {})) == 1
+    expect(el('notice')).to_contain_text('Save rules to apply')
+    expect(el('gfwInfo')).to_contain_text('28482 domains')
+    expect(el('dirty')).to_be_visible()
+    confirm('save')
+    assert s.rules['default'] == 'direct' and s.rules['proxy'].startswith('# qfm gfw proxy\n')
+    expect(el('running')).to_have_text('Stopped')
+    page.reload()
+    ready()
+    expect(el('gfwPanel')).to_be_visible()
+    assert s.calls.count(('gfw', {})) == 1
+    page.locator('[data-mode="custom"]').click()
+    expect(el('default')).to_have_value('proxy')
+    expect(el('direct')).to_have_value('mobile.hotspot\nhotspot.webui\n192.0.2.0/24\n')
+    expect(el('proxy')).to_have_value('example.org\n')
+    confirm('save')
     confirm('toggle')
     confirm('restart')
     confirm('update')
@@ -237,7 +270,7 @@ class Hotspot:
 
     def __init__(self):
         self.token = 'f' * 64
-        self.status = dict(version='v1.4.3', model='t10', running=1, engine='xray', client=1,
+        self.status = dict(version='v1.5.0', model='t10', running=1, engine='xray', client=1,
                            firewall=1, ipv6='auto', active6='proxy', default='direct', lan='br0',
                            boot='sysv', rss=11672, ram_available_kib=53964, data_free_kib=1610,
                            engine_hint='xray', server='test.example:443')
@@ -265,9 +298,9 @@ class Hotspot:
         if action == 'login':
             return self.token
         if action == 'job':
-            return fields(dict(state=self.job, action=self.action, error=self.error))
+            return fields(dict(state=self.job, action=self.action, error=self.error, id='42'))
         if action == 'status':
-            return fields(self.status)
+            return fields(dict(self.status, serverName=self.nodes[self.active][0] if self.active else ''))
         if action == 'stats':
             return (fields(self.stats) + 'client=192.0.2.3\t02:00:00:00:00:03\tPhone\n'
                     'client=192.0.2.4\t02:00:00:00:00:04\tTablet\n')
@@ -368,6 +401,11 @@ def mobile(browser):
             return route.abort()
         if action in s.reject:
             return route.fulfill(status=400, body=s.reject.pop(action))
+        if action == 'gfw':
+            assert not body
+            s.status.update(gfwCount=28482, gfwDate='2026-12-26')
+            s.job, s.action = 'done', 'gfw'
+            return route.fulfill(status=202, body='42')
         if s.hold and action == 'stats':
             s.delayed.append(route)
             return
@@ -472,6 +510,11 @@ def mobile(browser):
     expect(el('notice')).to_contain_text('still running')
     expect(el('login')).to_be_hidden()
     s.job = 'done'
+    s.reject['stats'] = 'failed'
+    click('refresh')
+    expect(el('serverName')).to_have_text('Seattle')
+    expect(el('address')).to_have_text('test.example:443')
+    expect(el('speed')).to_contain_text('—')
     click('refresh')
     expect(el('home')).to_be_visible()
     expect(el('speed')).to_contain_text('2.2 MiB/s')
@@ -479,7 +522,10 @@ def mobile(browser):
     expect(el('recent')).to_have_text('Recent devices · 2')
     expect(el('usage')).to_contain_text('TCP and UDP passed')
     expect(el('engine')).to_have_text('VLESS + REALITY + Vision')
-    assert s.status['server'] not in page.content()
+    expect(el('serverName')).to_have_text('Seattle')
+    expect(el('address')).to_have_text('test.example:443')
+    expect(el('reveal')).to_have_count(0)
+    assert not s.reads
     screenshots('en')
     click('language')
     expect(el('recent')).to_have_text('近期设备 · 2')
@@ -511,7 +557,19 @@ def mobile(browser):
     s.job = 'done'
     click('refresh')
     expect(el('running')).to_have_text('Running')
+    s.nodes[1] = ('<b>Seattle=1</b>' + 'X' * 65, 'xray')
+    s.status['server'] = '[2001:db8:1111:2222:3333:4444:5555:6666]:65535'
+    click('refresh')
+    expect(el('address')).to_have_text(s.status['server'])
+    expect(el('serverName')).to_have_text(s.nodes[1][0])
+    expect(el('serverName b')).to_have_count(0)
+    fits()
+    s.nodes[1] = ('Seattle', 'xray')
+    s.status['server'] = 'test.example:443'
     s.active = 0
+    click('refresh')
+    expect(el('serverName')).to_have_text('Not in server list')
+    expect(el('address')).to_have_text(s.status['server'])
     go('nodes')
     expect(el('unlisted')).to_be_visible()
     s.active = 1
@@ -525,6 +583,9 @@ def mobile(browser):
     expect(el('list')).to_contain_text('35 ms')
     confirm('list .item:nth-child(2) .accent')
     assert s.active == 2
+    go('home')
+    expect(el('serverName')).to_have_text('Portland')
+    go('nodes')
     confirm('failover')
     assert s.auto == 1
     click('language')
@@ -637,6 +698,36 @@ def mobile(browser):
     el('proxy').fill('# 测试\nmy.example')
     click('presets button:last-child')
     before = el('proxy').input_value()
+    # No requests on selection. Errors and async completion retain the draft.
+    page.locator('[data-mode="gfw"]').click()
+    expect(el('gfwInfo')).to_have_text('Download the GFW list first')
+    expect(el('save')).to_be_disabled()
+    fits()
+    s.reject['gfw'] = 'failed'
+    confirm('gfwUpdate')
+    expect(el('notice')).to_contain_text('GFW list update failed')
+    expect(el('proxy')).to_have_value(before)
+    expect(el('save')).to_be_disabled()
+    confirm('gfwUpdate')
+    expect(el('notice')).to_contain_text('Save rules to apply')
+    expect(el('gfwUpdate')).to_have_text('Update list')
+    expect(el('gfwInfo')).to_contain_text('2026-12-26 UTC')
+    expect(el('proxy')).to_have_value(before)
+    click('language')
+    expect(el('gfwInfo')).to_contain_text('28482 个域名')
+    expect(el('gfwUpdate')).to_have_text('更新黑名单')
+    fits()
+    click('language')
+    confirm('save')
+    assert s.proxy.startswith(b'# qfm gfw direct\n') and s.status['default'] == 'direct'
+    assert s.direct.startswith(b'mobile.hotspot\nhotspot.webui\n#|')
+    expect(el('gfwPanel')).to_be_visible()
+    s.reject['gfw'] = 'failed'
+    confirm('gfwUpdate')
+    expect(el('gfwInfo')).to_contain_text('28482 domains')
+    expect(el('dirty')).to_be_hidden()
+    confirm('gfwUpdate')
+    expect(el('notice')).to_have_text('GFW list updated.')
     for key, policy in [('allProxy', 'proxy'), ('allDirect', 'direct')]:
         page.locator(f'[data-mode="{key}"]').click()
         expect(el('lists')).to_be_hidden()
@@ -707,6 +798,8 @@ def mobile(browser):
     click('proceed')
     assert s.password
     expect(el('login')).to_be_visible()
+    expect(el('serverName')).to_be_empty()
+    expect(el('address')).to_have_text('—')
     expect(el('current')).to_have_value('')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     login()
@@ -736,6 +829,11 @@ def mobile(browser):
     expect(el('proxy')).to_have_value('')
     assert page.evaluate('sessionStorage.length + localStorage.length') == 0
     s.offline = False
+    s.reject['stats'] = 'auth'
+    login()
+    expect(el('login')).to_be_visible()
+    expect(el('serverName')).to_be_empty()
+    expect(el('address')).to_have_text('—')
     login()
     s.expired = True
     click('refresh')

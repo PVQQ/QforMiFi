@@ -42,6 +42,7 @@ fi
 exec sh "$MIFI_BASE/store.sh" "$@"
 SCRIPT
 cp qformifi/panel.sh "$base/panel.sh"
+cp qformifi/gfw.sh "$base/gfw.sh"
 sed '/^\[ "\${1:-}" != version \]/,$d; /^\[ "\$(id -u)" = 0 \]/,$d' qformifi/qformifi >"$base/qformifi"
 cat >>"$base/qformifi" <<'SCRIPT'
 check() { load; check_lists; }
@@ -124,12 +125,20 @@ rmdir "$run/snapshot.lock"
 set_profile "$xr" br-lan proxy block 8.8.8.8
 snapshot export >"$tmp/cross"
 set_profile "$ss" bridge0 direct auto 1.1.1.1
+printf '# qfm gfw direct\n#|saved.test\n' >"$base/proxy.txt"
+printf 'mobile.hotspot\nhotspot.webui\n#|saved.lan\n' >"$base/direct.txt"
+snapshot export >"$tmp/gfw"
 echo test.invalid >"$base/proxy.txt"
 echo local.test >"$base/direct.txt"
 snapshot export >"$tmp/old"
 echo example.net >"$base/proxy.txt"
 snapshot export >"$tmp/routes"
 echo test.invalid >"$base/proxy.txt"
+# Missing GFW cache must leave a running target untouched.
+echo 1 >"$run/running"
+attempt "$tmp/gfw" 11
+[ ! -e "$run/events" ]
+echo 0 >"$run/running"
 # Invalid backups must not change state or even attempt a switch.
 head -c 15 "$tmp/new" >"$tmp/short"
 { cat "$tmp/new"; printf x; } >"$tmp/extra"

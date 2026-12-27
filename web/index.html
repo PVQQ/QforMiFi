@@ -102,11 +102,9 @@ QforMiFi
 <span data-t="switch"></span>
 </button>
 </div>
-<strong id="engine">—</strong>
-<div class="address">
-<code id="address">—</code>
-<button id="reveal" class="text" disabled></button>
-</div>
+<strong id="serverName" dir="auto"></strong>
+<code id="address" dir="ltr">—</code>
+<div id="engine">—</div>
 <dl>
 <dt data-t="memory"></dt><dd id="memory">—</dd>
 <dt data-t="available"></dt><dd id="available">—</dd>
@@ -183,6 +181,7 @@ QforMiFi
 <fieldset id="edit" disabled>
 <div class="scopes">
 <button data-mode="custom" data-t="custom"></button>
+<button data-mode="gfw" data-t="gfwMode"></button>
 <button data-mode="allProxy" data-t="allProxy"></button>
 <button data-mode="allDirect" data-t="allDirect"></button>
 </div>
@@ -194,6 +193,11 @@ QforMiFi
 <option value="proxy" data-t="proxy"></option>
 </select>
 <p id="defaultTip"></p>
+</div>
+<div id="gfwPanel" hidden>
+<b id="gfwInfo" role="status"></b>
+<p data-t="gfwTip"></p>
+<button id="gfwUpdate" class="text"></button>
 </div>
 <div>
 <label for="ipv6">IPv6</label>

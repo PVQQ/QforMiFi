@@ -34,14 +34,14 @@ Select a model for Wi-Fi, first web sign-in, software versions, reset and carrie
 
 ## Install
 
-**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
+**Download a release asset.** For online installation, download [install.sh](https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/install.sh) in an empty directory on a Mac or Linux computer. For offline installation, download [QforMiFi.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/QforMiFi.tar.gz) and [SHA256SUMS](https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/SHA256SUMS). [Verify and extract](#offline-installation-and-rollback), enter the extracted directory and skip the download command below. GitHub’s **Source code** and **Code → Download ZIP** archives lack the compiled Web service and Xray.
 
 **First installation** · Join the main Wi-Fi and check direct LTE access. All six models use `/data/qformifi` and `/run/qformifi`. To upgrade from v1.3.0 or v1.4.0, run `/data/qformifi/qformifi update` in a trusted hotspot shell. Your settings and existing Web password stay in place. New Web logins start with `admin`. For earlier layouts, use the original uninstaller first.
 
 ### Guided setup
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/install.sh
 sh install.sh --wizard
 ```
 
@@ -61,7 +61,7 @@ The estimate uses `MemAvailable` where possible and approximates it on older ker
 Skip this section if the wizard succeeded. Replace `t10` with your [model value](#models-and-protocols).
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/install.sh
 export MIFI_MODEL=t10
 ```
 
@@ -96,7 +96,7 @@ Reconnect clients. On the hotspot run `/data/qformifi/qformifi status`. Check th
 If an older updater cannot download the release, check the clock and network. For missing roots, connect a Mac or Linux computer to the hotspot’s main Wi-Fi and run the following once in an empty directory. Enter the hotspot’s root SSH password when prompted. Future updates can use the dashboard.
 
 ```sh
-curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/install.sh &&
+curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/install.sh &&
   sh install.sh --keep
 ```
 
@@ -113,7 +113,7 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 
 <p><img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/phone-en.png" width="26%" alt="Phone dashboard with server status, data usage and recent devices"> <img src="https://raw.githubusercontent.com/PVQQ/QforMiFi/87d7d3d33e5e6b623361b25268225cd55b17dc98/docs/screens/desktop-en.png" width="71%" alt="The same hotspot dashboard at desktop width"></p>
 
-*Chrome previews with simulated data. The server address is masked.*
+*Earlier Chrome previews with simulated data. The current Overview shows the saved server name and full address with port immediately.*
 
 **Saved links.** Anyone who can sign in can read a server’s credentials. Change the default management password before sharing Wi-Fi. HTTP sends credentials in clear text. The editor fetches only the selected link and clears the fields when closed. The hotspot stores a normalized link and keeps the server name separately.
 
@@ -121,11 +121,13 @@ curl -fsSLo install.sh https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3
 
 | Task | What to expect |
 |---|---|
+| Identify the active server | Overview shows the saved name and full IP address or hostname with port. If no saved entry matches the active settings, the address remains visible with **Not in server list**. |
 | Check the connection | View client memory, firewall, IPv6 fallback reason, recent LAN clients and estimated traffic. Diagnostics check local services, DNS and the server TCP port when tools are available. Export a filtered event summary without raw logs. |
 | Edit a saved server | In **Servers → Edit**, the full saved link and key are visible. Paste a link or edit the address, port, cipher and password, or the VLESS UUID and REALITY settings. Choose **Save server**, then **Use** to apply. **Add server** also accepts individual fields. |
 | Change servers | Save up to 12 links. A quick switch does not save a new link. The same client can switch without downloading software. Switching protocols needs the other client, free space and internet access. A switch starts routing. |
 | Enable failover | Select a saved server and add a different endpoint of the same protocol. With a mobile route and three consecutive failed TCP checks about a minute apart, QforMiFi tries a reachable standby. There is a five-minute cooldown. TCP timing cannot verify credentials, UDP or throughput. |
 | Edit routing | Add or remove Spotify, YouTube, Netflix, Disney+, Google or ChatGPT domains, then review and save. All-proxy and all-direct modes preserve the saved lists as comments. Local traffic and IPv6 policy still apply. Use Stop to bypass the client. |
+| Use the GFW blacklist | In **Routing → GFW blacklist**, choose **Download list**, then **Save rules**. Use **Update list** to refresh it manually. |
 | Back up and restore | Store the encrypted `.qfm` file and its separate password safely. Use 12–128 UTF-8 bytes for the backup password. A restore replaces the active link, saved servers, failover preference, default route, IPv6 policy and both lists. DNS, Web login, traffic totals and startup settings stay local. Cross-protocol restores need a download. A stopped proxy stays stopped. |
 | Update | Save or discard drafts first. The hotspot downloads the stable release and starts routing. Accepted tasks continue if Wi-Fi drops. Reopen the page and check status and version before retrying. A manager restart clears job history and requires another sign-in. |
 
@@ -145,7 +147,7 @@ python3 manage.py --model t10
 
 Replace `t10` with your model. To specify the SSH gateway instead, use `python3 manage.py --host 192.168.0.1`. Authenticate in the terminal. Open the private URL it prints in a browser on **this computer**. Keep the terminal open and the URL private. The manager listens only on `127.0.0.1`, reuses one root SSH session and loads no external assets. This fallback works independently of the embedded Web service.
 
-- **Status** shows the model, client, firewall, IPv6 result and memory. Click Refresh for a new reading. The server address is masked until revealed. The API omits saved credentials.
+- **Status** shows the model, client, firewall, IPv6 result and memory. Click Refresh for a new reading. The saved name and full address with port appear immediately. The status API omits saved credentials.
 - **Routing rules** accepts up to 32 KiB per UTF-8 list. Saving checks the files and restarts a running service. A stopped service stays stopped. If another editor saved first, copy your draft elsewhere before discarding it and reloading. Larger lists can be edited over SSH.
 - **Switch server** accepts a single private link and starts the selected client. **Update** downloads the latest stable release on the hotspot and starts it. After a version change, reopen the manager from the matching release. Save or discard edits before using these controls.
 - Wait for changes to finish, then press Ctrl+C in the terminal to close the manager. The proxy continues running. After a disconnect, check status before retrying. If recovery fails, keep the device powered and check `/run/qformifi.*/old` or `/data/qformifi/.rules.*` privately over SSH. Backups may contain credentials.
@@ -193,6 +195,16 @@ Both clients use `SERVER` and `PORT`. For Shadowsocks, `METHOD` and `PASSWORD` h
 
 Use the hotspot DNS for domain rules. With Xray, dnsmasq forwards requests to the local TCP/UDP listener on `127.0.0.1:60054`. The client sends a UDP query to the hotspot resolver for direct names or through the proxy to `DNS` for proxied names. If UDP replies are truncated, it retries over TCP through the same path to the same resolver. It remembers routing decisions for A and AAAA answers briefly in RAM. A failed proxied lookup is never retried through the carrier.
 
+### GFW blacklist
+
+Shadowsocks and Xray proxy listed domains and their subdomains. Other traffic goes direct. Local exceptions and the IPv6 policy still apply. Select **Use lists** and save to restore your custom lists and previous default route.
+
+Downloads are manual. QforMiFi uses a [fixed HTTPS source from Johnshall](https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_top500_banlist.conf) and keeps only `DOMAIN-SUFFIX,…,Proxy` rules. It removes duplicates and redundant subdomains and skips IP ranges, keywords, external rule sets and other Shadowrocket settings. The page shows the resulting count and source build date in UTC.
+
+Downloading keeps the current mode until you save. If the blacklist is already active, changed rules take effect immediately and may briefly interrupt connections. Failed updates roll back to the previous list. Backups omit the cache, so download the list on the destination hotspot before restoring a backup that uses this mode.
+
+Use hotspot DNS. Private DNS or DNS over HTTPS can bypass matching, and sites sharing an IP may follow the same route. Shadowsocks adds a DNS relay on `127.0.0.1:60056` only in this mode. Xray uses its existing DNS listener.
+
 ### Automatic IPv6
 
 **Upgrades keep your existing mode.** To opt in after upgrading, set `IPV6='auto'` in `/data/qformifi/settings.conf` and run these commands on the hotspot.
@@ -225,6 +237,7 @@ Prefix each command with `/data/qformifi/qformifi`.
 | `log` | Show available boot and runtime logs. |
 | `restart` | Apply changes. |
 | `stop` / `start` | Go direct until the next start or reboot, or resume routing now. |
+| `gfw-update` | Download or refresh the GFW blacklist without switching routing modes. |
 | `update` | Download and verify the latest stable release. Keep the model, settings and lists. |
 | `uninstall` | Stop routing and Web management and disable startup. Files and credentials remain on disk. |
 | `purge` | Type `DELETE` to remove the whole /data/qformifi directory, including settings and custom files. |
@@ -233,16 +246,16 @@ A failed update attempts to restore the previous files, service and startup stat
 
 ## Offline installation and rollback
 
-If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.4.3/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
+If you only need one protocol, choose [QforMiFi-ss.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/QforMiFi-ss.tar.gz) or [QforMiFi-xray.tar.gz](https://github.com/PVQQ/QforMiFi/releases/download/v1.5.0/QforMiFi-xray.tar.gz). Replace the filename in both the verification and extraction commands. Each includes the Web manager. Online installations with a known protocol and updates from v1.4.0 prefer a single-client download. The wizard uses the full archive before the protocol is known.
 
 Before reverting to v1.3.0, save a backup and run `/data/qformifi/qformifi web off` on the hotspot. The older release has no on-device manager and cannot restore a server library.
 
-Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.4.3, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
+Choose a [release](https://github.com/PVQQ/QforMiFi/releases) for your device. For v1.5.0, download `QforMiFi.tar.gz` and `SHA256SUMS` to a clean directory. On macOS replace `sha256sum` with `shasum -a 256`.
 
 ```sh
 awk '$2 == "QforMiFi.tar.gz"' SHA256SUMS | sha256sum -c - &&
 tar -xzf QforMiFi.tar.gz &&
-cd QforMiFi-v1.4.3
+cd QforMiFi-v1.5.0
 ```
 
 Run the wizard or manual steps above. To reinstall a known good build with the same layout, verify its own archive and use its installer. Keep private copies of the settings and lists. A checksum detects damaged downloads but cannot independently authenticate the publisher.
@@ -270,6 +283,8 @@ sh package.sh
 The build script fetches the pinned [Xray-core v26.12.22 source](https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349), tests this project's client in `xray/` and builds ARMv7 and x86-64 binaries. The release archive in `build/release` contains both compressed ARM clients. Use the release archive for offline installs.
 
 With native GCC installed, run `sh tools/build-web.sh native` and `python3 tests/https.py --browser` to exercise real HTTP and HTTPS. Browser tests need Playwright and Chrome. Check the individual services with `sh tests/nodes.sh`, `sh tests/snapshot.sh`, `sh tests/insights.sh` and `sh tests/web-service.sh`.
+
+After the native build, run `sh tests/gfw-update.sh`, `python3 tests/gfw-dns.py` and `python3 tests/gfw-tls.py` to check updates, rollback, DNS routing and certificate validation. For a local memory test on Linux, pass `--feed sr_top500_banlist.conf` to the TLS test. It replays the file over loopback and excludes client restarts.
 
 Run `sh tests/unit.sh`, `sh tests/wizard.sh`, `sh tests/panel.sh`, `python3 tests/manager.py` and `python3 tests/hardware.py` without root. `python3 tests/browser.py` uses Playwright and Chrome with a simulated hotspot. Run `tests/network.sh` and `tests/xray-network.sh` only in separate disposable VMs. Both change networking and startup. The Shadowsocks suite also changes the root login and exercises the SSH manager.
 

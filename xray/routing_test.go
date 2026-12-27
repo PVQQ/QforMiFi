@@ -29,7 +29,7 @@ func testRoutes(t *testing.T, policy string) *routes {
 	t.Helper()
 	acl := "[" + policy + "]\n[bypass_list]\n||direct.test\n||one.proxy.test\n192.0.2.1\n" +
 		"[proxy_list]\n||proxy.test\n||two.direct.test\n192.0.2.0/24\n2001:db8:1::/64\n"
-	r, err := newRoutes(testACL(t, acl))
+	r, err := newRoutes(testACL(t, acl), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestACL(t *testing.T) {
 		"[proxy_all]\n[bypass_list]\n||example..com\n[proxy_list]\n",
 		"[proxy_all]\n[bypass_list]\n[proxy_list]\n||bad/host\n",
 	} {
-		if _, err := newRoutes(testACL(t, text)); err == nil {
+		if _, err := newRoutes(testACL(t, text), ""); err == nil {
 			t.Errorf("invalid list accepted: %q", text)
 		}
 	}
